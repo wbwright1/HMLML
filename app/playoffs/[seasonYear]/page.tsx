@@ -20,6 +20,8 @@ import {
 import { SNARKY_LABELS } from "@/lib/content";
 import { getBowlName } from "@/lib/bowl-names";
 import { TOILET_BOWL_COPY } from "@/lib/playoff-labels";
+import { getPlayoffOutlook, type PlayoffOutlook } from "@/lib/queries/playoff-outlook";
+import { PlayoffOutlookSection } from "@/components/playoff-outlook";
 
 // ISR: rendered once, then served from cache until a successful sync calls
 // revalidatePath("/", "layout"). Time window is only a backstop (lib/cache.ts).
@@ -65,15 +67,37 @@ export default async function PlayoffBracketPage({
   ]);
 
   const hasBracket = bracket.winners.length > 0 || bracket.losers.length > 0;
+
+  // While regular-season games remain, the stored bracket is only Sleeper's
+  // provisional one (its own seeding, no league tiebreakers, nothing
+  // decided). The page then shows the bracket if the season ended today,
+  // seeded by the league rule like the hub's Playoff picture, plus every
+  // team's scenarios. Once the regular season is final, the stored bracket
+  // takes over.
+  let outlook: PlayoffOutlook | null = null;
+  const anyDecided = bracket.winners.some((r) => r.matches.some((m) => m.decided));
+  if (season.status !== "complete" && !anyDecided) {
+    try {
+      const o = await getPlayoffOutlook(season.id, season.playoffWeekStart, season.totalRosters);
+      outlook = o && o.remainingWeeks.length > 0 ? o : null;
+    } catch (e) {
+      rethrowUnlessTolerable(e);
+    }
+  }
+
   // Three distinct states, never collapsed into one: the bracket read failed,
   // the season genuinely has no bracket, or we have one. A failed read must not
   // claim the playoffs never happened, and neither case may hide the champion
   // or the Toilet Bowl sting, which come from their own queries.
-  const showEmptyState = !hasBracket && !bracket.unavailable;
+  const showEmptyState = !hasBracket && !bracket.unavailable && !outlook;
 
   // Legacy seasons predate the HMLML Bowl naming, so they keep the plain title.
   const bowlName = getBowlName(year);
-  const pageTitle = bowlName ? `The road to ${bowlName}` : "Playoff results";
+  const pageTitle = bowlName
+    ? `The road to ${bowlName}`
+    : outlook
+      ? "Playoff picture"
+      : "Playoff results";
 
   return (
     <>
@@ -110,7 +134,11 @@ export default async function PlayoffBracketPage({
         )}
       </PageSection>
 
-      {showEmptyState ? (
+      {outlook && (
+        <PlayoffOutlookSection outlook={outlook} seasonYear={year} totalRosters={season.totalRosters} />
+      )}
+
+      {outlook ? null : showEmptyState ? (
         <section className="pb-8 md:pb-12">
           <EmptyState
             icon="calendar"

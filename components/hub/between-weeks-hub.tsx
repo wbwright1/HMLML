@@ -74,6 +74,7 @@ import {
   heroDekFromData,
   heroFactLine,
   heroHeadline,
+  heroSeed,
   heroKickerTail,
   repeatsHeroNumber,
   type HeroHeadlineInput,
@@ -426,6 +427,7 @@ export async function BetweenWeeksHub({
     try {
       playersToWatch = await getPlayersToWatchFromPool(pool, seasonId, week, {
         featuredMatchupId: gotwId,
+        seed: heroSeed(seasonYear, week),
       });
     } catch {
       // The rail is optional content; absence is fine.
@@ -467,6 +469,7 @@ export async function BetweenWeeksHub({
       };
     }),
     standings: standings.map((s) => heroSlateTeam(s.franchiseId, s.franchiseName)),
+    seed: heroSeed(seasonYear, week),
   };
   const headline = heroHeadline(heroInput);
   const slateMeta = `Week ${week} · ${heroKickerTail(nextKickoff)}`;

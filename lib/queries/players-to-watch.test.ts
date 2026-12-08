@@ -370,3 +370,71 @@ describe("formatBaselineLabel", () => {
     expect(formatBaselineLabel(null, 0, priorSeasonMeta)).toBe("First real look");
   });
 });
+
+describe("selectPlayersToWatch weekly variety", () => {
+  // Two full lineups per franchise so Load Bearing can qualify, plus a
+  // featured matchup so Swing Vote can.
+  function fullPool(): PoolRow[] {
+    const rows: PoolRow[] = [];
+    const franchises = ["f1", "f2", "f3", "f4", "f5", "f6"];
+    franchises.forEach((f, fi) => {
+      for (let i = 0; i < 6; i++) {
+        rows.push(
+          row({
+            playerId: `${f}-p${i}`,
+            franchiseId: f,
+            franchiseName: `Team ${f}`,
+            matchupId: Math.floor(fi / 2) + 1,
+            projectedPoints: i === 0 ? 30 - fi : 8 + i,
+          })
+        );
+      }
+    });
+    return rows;
+  }
+
+  it("never prints the same kicker twice on one rail", () => {
+    for (let week = 1; week <= 14; week++) {
+      const picked = selectPlayersToWatch(fullPool(), new Map(), priorSeasonMeta, {
+        featuredMatchupId: 2,
+        seed: 2026 * 100 + week,
+      });
+      const labels = picked.map((p) => p.storyLabel);
+      expect(new Set(labels).size).toBe(labels.length);
+    }
+  });
+
+  it("varies the kickers across a season", () => {
+    const labels = new Set<string>();
+    for (let week = 1; week <= 14; week++) {
+      for (const p of selectPlayersToWatch(fullPool(), new Map(), priorSeasonMeta, {
+        featuredMatchupId: 2,
+        seed: 2026 * 100 + week,
+      })) {
+        labels.add(p.storyLabel);
+      }
+    }
+    expect(labels.size).toBeGreaterThanOrEqual(6);
+  });
+
+  it("Load Bearing states the player's real share of his team's projection", () => {
+    const picked = selectPlayersToWatch(fullPool(), new Map(), priorSeasonMeta, {
+      featuredMatchupId: null,
+      limit: 6,
+    });
+    const lb = picked.find((p) => p.storyKey === "loadBearing");
+    expect(lb).toBeDefined();
+    // Each star carries well over a fifth of a 6-man projection.
+    expect(lb!.storyDetail).toMatch(/^\d+% of Team f\d's projected points$/);
+  });
+
+  it("Swing Vote only picks from the featured matchup", () => {
+    const picked = selectPlayersToWatch(fullPool(), new Map(), priorSeasonMeta, {
+      featuredMatchupId: 2,
+      limit: 6,
+    });
+    const sw = picked.find((p) => p.storyKey === "swing");
+    expect(sw).toBeDefined();
+    expect(["Team f3", "Team f4"]).toContain(sw!.franchiseName);
+  });
+});

@@ -21,7 +21,7 @@ import { getWeekStandouts } from "@/lib/queries/week-standouts";
 import { getRecentTransactions } from "@/lib/queries/offseason";
 import { matchupPairKey } from "@/lib/content";
 import { namedRivalryLookupFrom, resolveGameOfTheWeek } from "@/lib/hub/gotw-context";
-import { heroHeadline } from "@/lib/hub/hero-headline";
+import { heroHeadline, heroSeed } from "@/lib/hub/hero-headline";
 import { getNamedRivalries, type NamedRivalry } from "@/lib/queries/rivalries";
 import { rivalryPairKey } from "@/lib/queries/rivalry-week";
 import type { GotwReason } from "@/lib/hub/between-weeks";
@@ -484,6 +484,9 @@ export async function buildStatsContext(
               priorFinals: gotw.priorFinals,
               slate: [],
               standings: [],
+              // Same weekly seed as the hub, so the guarded number is the
+              // one the hero actually prints.
+              seed: heroSeed(seasonYear, week),
             }).claim.numbers,
           ],
         }

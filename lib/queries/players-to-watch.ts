@@ -45,7 +45,9 @@ export type PlayerStoryKey =
   | "debut"
   | "revenge"
   | "newFace"
-  | "leap";
+  | "leap"
+  | "swing"
+  | "loadBearing";
 
 /**
  * The one place the story kicker strings live. The rail prints these verbatim,
@@ -57,7 +59,46 @@ export const PLAYER_STORY_LABELS: Record<PlayerStoryKey, string> = {
   revenge: "Revenge Game",
   newFace: "New Face",
   leap: "The Leap",
+  swing: "Swing Vote",
+  loadBearing: "Load Bearing",
 };
+
+/**
+ * Weekly rotations of each kicker (Blake, 2026-12-08: "new face",
+ * "headliner" and friends repeated every week). Index 0 is always the
+ * PLAYER_STORY_LABELS value, which is what a seedless call prints.
+ */
+export const PLAYER_STORY_LABEL_VARIANTS: Record<PlayerStoryKey, readonly string[]> = {
+  headliner: [PLAYER_STORY_LABELS.headliner, "Top Billing", "The Main Event", "Marquee Name"],
+  debut: [PLAYER_STORY_LABELS.debut, "New in the Lineup", "Fresh Off the Bench"],
+  revenge: [PLAYER_STORY_LABELS.revenge, "Old Friends", "Payback Week"],
+  newFace: [PLAYER_STORY_LABELS.newFace, "New Colors", "Fresh Start"],
+  leap: [PLAYER_STORY_LABELS.leap, "Breakout Watch", "Level Up"],
+  swing: [PLAYER_STORY_LABELS.swing, "Tipping Point", "The X-Factor"],
+  loadBearing: [PLAYER_STORY_LABELS.loadBearing, "Carrying the Load", "One-Man Show"],
+};
+
+/**
+ * The kicker for a leftover slot that fell back to the blended score. It
+ * reads differently from slot 1 so a rail never prints "The Headliner" twice.
+ */
+export const FALLBACK_STORY_LABELS = ["Also Starring", "Worth a Look", "On the Radar"] as const;
+
+/** A share of the franchise's projected starting total at least this big is Load Bearing. */
+export const LOAD_BEARING_SHARE = 0.2;
+/** ...and only when the franchise fields a real lineup in the pool. */
+export const LOAD_BEARING_MIN_STARTERS = 5;
+
+function rotateBy<T>(xs: readonly T[], seed: number): T[] {
+  if (seed === 0 || xs.length < 2) return [...xs];
+  const k = ((seed % xs.length) + xs.length) % xs.length;
+  return [...xs.slice(k), ...xs.slice(0, k)];
+}
+
+function labelFor(pool: readonly string[], seed: number, salt: number): string {
+  if (seed === 0) return pool[0];
+  return pool[(((seed * 5 + salt * 11) % pool.length) + pool.length) % pool.length];
+}
 
 export interface PlayerToWatch {
   playerId: string;
@@ -102,7 +143,14 @@ export const LEAP_MIN_BASELINE_GAMES = 6;
  * per archetype per week; any archetype with no honest candidate is skipped and
  * the slot falls back to the next-best headliner score.
  */
-const STORY_ORDER: PlayerStoryKey[] = ["debut", "revenge", "newFace", "leap"];
+const STORY_ORDER: PlayerStoryKey[] = [
+  "debut",
+  "revenge",
+  "newFace",
+  "leap",
+  "swing",
+  "loadBearing",
+];
 
 // ---------------------------------------------------------------------------
 // Pure helpers (unit-tested in players-to-watch.test.ts)
@@ -302,6 +350,12 @@ function priorFranchiseId(
 export interface SelectPlayersToWatchOptions {
   featuredMatchupId: number | null;
   limit?: number;
+  /**
+   * Weekly variety seed (season * 100 + week). Rotates which story archetypes
+   * get first claim on the open slots and which kicker phrasing each uses.
+   * Omitted or 0 keeps STORY_ORDER and the base labels.
+   */
+  seed?: number;
 }
 
 /**
@@ -343,6 +397,12 @@ export function selectPlayersToWatch(
   const opponentIdByFranchise = computeOpponentIds(pool);
   const franchiseNameById = new Map(pool.map((r) => [r.franchiseId, r.franchiseName]));
   const debutBar = medianProjection(projectable);
+  const seed = opts.seed ?? 0;
+  const projectedByFranchise = sumProjectedByFranchise(projectable);
+  const startersByFranchise = new Map<string, number>();
+  for (const r of projectable) {
+    startersByFranchise.set(r.franchiseId, (startersByFranchise.get(r.franchiseId) ?? 0) + 1);
+  }
 
   const maxProjected = Math.max(...projectable.map((r) => r.projectedPoints ?? 0));
   const maxBaseline = Math.max(
@@ -404,6 +464,24 @@ export function selectPlayersToWatch(
       return formerFranchiseDetail(prior.games, priorName, baselineMeta);
     }
 
+    if (key === "swing") {
+      // Only the featured game: "swing" matchups by margin are a scoring
+      // boost, not a claim worth printing.
+      if (opts.featuredMatchupId == null || s.row.matchupId !== opts.featuredMatchupId) return null;
+      const opponent = opponentByFranchise.get(s.row.franchiseId);
+      if (!opponent) return null;
+      return `Starting in the Game of the Week against ${opponent}`;
+    }
+
+    if (key === "loadBearing") {
+      const total = projectedByFranchise.get(s.row.franchiseId) ?? 0;
+      const starters = startersByFranchise.get(s.row.franchiseId) ?? 0;
+      if (total <= 0 || starters < LOAD_BEARING_MIN_STARTERS) return null;
+      const share = projected / total;
+      if (share < LOAD_BEARING_SHARE) return null;
+      return `${Math.round(share * 100)}% of ${s.row.franchiseName}'s projected points`;
+    }
+
     // The Leap.
     const ppg = s.baseline?.ppg ?? 0;
     if (games < LEAP_MIN_BASELINE_GAMES || ppg <= 0) return null;
@@ -414,7 +492,8 @@ export function selectPlayersToWatch(
   const toPlayer = (
     s: Scored,
     storyKey: PlayerStoryKey,
-    storyDetail: string | null
+    storyDetail: string | null,
+    storyLabel: string
   ): PlayerToWatch => ({
     playerId: s.row.playerId,
     name: s.row.name ?? "Unknown",
@@ -433,7 +512,7 @@ export function selectPlayersToWatch(
     opponentName: opponentByFranchise.get(s.row.franchiseId) ?? "the field",
     inFeaturedMatchup: s.inFeaturedMatchup,
     storyKey,
-    storyLabel: PLAYER_STORY_LABELS[storyKey],
+    storyLabel,
     storyDetail,
   });
 
@@ -441,10 +520,14 @@ export function selectPlayersToWatch(
   const seenPlayer = new Set<string>();
   const picked: PlayerToWatch[] = [];
 
-  const take = (s: Scored, key: PlayerStoryKey, detail: string | null) => {
+  let fallbacks = 0;
+  const take = (s: Scored, key: PlayerStoryKey, detail: string | null, fallback = false) => {
     seenFranchise.add(s.row.franchiseId);
     seenPlayer.add(s.row.playerId);
-    picked.push(toPlayer(s, key, detail));
+    const label = fallback
+      ? FALLBACK_STORY_LABELS[(fallbacks++ + (seed === 0 ? 0 : seed)) % FALLBACK_STORY_LABELS.length]
+      : labelFor(PLAYER_STORY_LABEL_VARIANTS[key], seed, STORY_ORDER.indexOf(key) + 1);
+    picked.push(toPlayer(s, key, detail, label));
   };
 
   const available = (s: Scored): boolean =>
@@ -456,7 +539,7 @@ export function selectPlayersToWatch(
   take(headliner, "headliner", null);
 
   // Slots 2..n: one player per archetype, best score first.
-  for (const key of STORY_ORDER) {
+  for (const key of rotateBy(STORY_ORDER, seed)) {
     if (picked.length >= limit) break;
     for (const s of scored) {
       if (!available(s)) continue;
@@ -471,7 +554,7 @@ export function selectPlayersToWatch(
   for (const s of scored) {
     if (picked.length >= limit) break;
     if (!available(s)) continue;
-    take(s, "headliner", null);
+    take(s, "headliner", null, true);
   }
 
   return picked;

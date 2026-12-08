@@ -4,6 +4,7 @@ import { FranchiseLogo } from "@/components/franchise-logo";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { HubSection } from "@/components/hub/rail-card";
 import type { PlayoffRaceTag } from "@/lib/queries/playoff-race";
+import type { ClinchStatus } from "@/lib/playoff-scenarios";
 import type {
   PlayoffPicture,
   PlayoffPictureTeam,
@@ -20,6 +21,20 @@ const TAG_LABEL: Record<PlayoffRaceTag, string> = {
 
 function record(t: PlayoffPictureTeam): string {
   return `${t.wins}-${t.losses}${t.ties > 0 ? `-${t.ties}` : ""}`;
+}
+
+/**
+ * The exact clinch line ("Locked 1st seed and bye"), under the team name: it
+ * is too long for the right-hand chip slot on a phone. The words carry the
+ * fact; the tone only repeats it.
+ */
+function ClinchLine({ clinch }: { clinch: ClinchStatus }) {
+  const tone = clinch.kind === "eliminated" ? "text-accent-warm" : "text-accent-green";
+  return (
+    <span data-testid="clinch-detail" className={`block text-caption font-semibold ${tone}`}>
+      {clinch.label}
+    </span>
+  );
 }
 
 /** A fact chip: color always comes with a word (never color alone). */
@@ -41,6 +56,7 @@ function TagChip({ tag }: { tag: PlayoffRaceTag }) {
 }
 
 function TeamCell({ team, sub }: { team: PlayoffPictureTeam; sub?: string }) {
+  const clinch = team.clinch;
   return (
     <>
       <FranchiseLogo
@@ -56,7 +72,11 @@ function TeamCell({ team, sub }: { team: PlayoffPictureTeam; sub?: string }) {
         <span className="block truncate text-body-sm font-semibold text-text-primary">
           {team.name}
         </span>
-        {sub && <span className="block text-caption text-text-tertiary">{sub}</span>}
+        {clinch ? (
+          <ClinchLine clinch={clinch} />
+        ) : (
+          sub && <span className="block text-caption text-text-tertiary">{sub}</span>
+        )}
       </span>
     </>
   );
@@ -84,9 +104,19 @@ export function PlayoffPictureCard({ picture }: { picture: PlayoffPicture }) {
     >
       <div data-testid="playoff-picture" className="card-surface overflow-hidden">
         {/* Top half: the projected field */}
-        <div className="px-4 pt-4 pb-1">
-          <h3 className="text-body font-semibold text-text-primary">If the season ended today</h3>
-          <p className="text-caption text-text-tertiary">Projected playoff field, by seed</p>
+        <div className="flex items-start justify-between gap-3 px-4 pt-4 pb-1">
+          <div className="min-w-0">
+            <h3 className="text-body font-semibold text-text-primary">If the season ended today</h3>
+            <p className="text-caption text-text-tertiary">Projected playoff field, by seed</p>
+          </div>
+          <Link
+            href={`/playoffs/${picture.seasonYear}`}
+            data-testid="playoff-bracket-link"
+            className={`${buttonVariants({ variant: "quiet", size: "sm" })} -mr-3 shrink-0`}
+          >
+            Bracket and scenarios
+            <ChevronRight aria-hidden="true" strokeWidth={2} data-icon="inline-end" />
+          </Link>
         </div>
         <ol data-testid="playoff-field" className="divide-y divide-divider">
           {field.map((t) => (
@@ -100,7 +130,7 @@ export function PlayoffPictureCard({ picture }: { picture: PlayoffPicture }) {
                   {t.seed}
                 </span>
                 <TeamCell team={t} sub={t.isDivisionWinner ? "Division leader" : "Wild card"} />
-                {t.tag && <TagChip tag={t.tag} />}
+                {t.tag && !t.clinch && <TagChip tag={t.tag} />}
                 <span className="shrink-0 font-mono text-body-sm tabular-nums text-text-secondary">
                   {record(t)}
                 </span>
@@ -113,7 +143,7 @@ export function PlayoffPictureCard({ picture }: { picture: PlayoffPicture }) {
             <Link href={`/teams/${firstOut.slug}`} className={ROW} data-testid="playoff-first-out">
               <span className="w-6 shrink-0" aria-hidden="true" />
               <TeamCell team={firstOut} sub="First team out" />
-              {firstOut.tag && <TagChip tag={firstOut.tag} />}
+              {firstOut.tag && !firstOut.clinch && <TagChip tag={firstOut.tag} />}
               <span className="shrink-0 font-mono text-body-sm tabular-nums text-text-secondary">
                 {record(firstOut)}
               </span>
@@ -139,8 +169,10 @@ export function PlayoffPictureCard({ picture }: { picture: PlayoffPicture }) {
                     <span className="w-6 shrink-0 text-center font-mono text-body-sm font-bold tabular-nums text-text-secondary">
                       {t.pick}
                     </span>
+                    {/* No clinch line here: the row is about the pick's slot,
+                        not the owner's playoff race. */}
                     <TeamCell
-                      team={t.owner ?? t}
+                      team={{ ...(t.owner ?? t), clinch: null }}
                       sub={t.owner ? `via ${t.name} (${record(t)})` : record(t)}
                     />
                     {t.tag === "eliminated" && <TagChip tag={t.tag} />}

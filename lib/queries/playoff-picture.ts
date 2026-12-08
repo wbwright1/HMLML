@@ -4,6 +4,14 @@ import { computeStandingsRaceTags, type PlayoffRaceTag } from "@/lib/queries/pla
 import { buildDraftWatch, showPlayoffPicture } from "@/lib/hub/playoff-picture";
 import { getPickOwners } from "@/lib/queries/pick-ownership";
 import { ownerOf } from "@/lib/pick-ownership";
+import { getPlayoffOutlook } from "@/lib/queries/playoff-outlook";
+import type { ClinchStatus } from "@/lib/playoff-scenarios";
+
+/**
+ * Detailed clinch labels ("Locked 1st seed and bye") need every remaining
+ * outcome enumerated, which is only feasible in the last two weeks.
+ */
+const CLINCH_DETAIL_WEEKS = 2;
 
 export interface PlayoffPictureTeam {
   franchiseId: string;
@@ -15,6 +23,11 @@ export interface PlayoffPictureTeam {
   wins: number;
   losses: number;
   ties: number;
+  /**
+   * The exact clinch, from every remaining outcome, when it can be enumerated
+   * (last two weeks). It supersedes `tag` wherever it is set.
+   */
+  clinch: ClinchStatus | null;
 }
 
 export interface PlayoffPictureFieldRow extends PlayoffPictureTeam {
@@ -33,14 +46,16 @@ export interface PlayoffPictureDraftRow extends PlayoffPictureTeam {
 }
 
 export interface PlayoffPicture {
+  seasonYear: number;
   field: PlayoffPictureFieldRow[];
   firstOut: (PlayoffPictureTeam & { tag: PlayoffRaceTag | null }) | null;
   draftWatch: PlayoffPictureDraftRow[];
   bracketPicks: { from: number; to: number } | null;
 }
 
-function teamOf(t: ProjectedTeam): PlayoffPictureTeam {
+function teamOf(t: ProjectedTeam, clinch: ClinchStatus | null): PlayoffPictureTeam {
   return {
+    clinch,
     franchiseId: t.franchiseId,
     slug: t.slug,
     name: t.name,
@@ -69,11 +84,18 @@ export async function getPlayoffPicture(
   if (!showPlayoffPicture(week, playoffWeekStart)) return null;
 
   // The rookie draft after this season is keyed to next season's year.
-  const [standings, projection, pickOwners] = await Promise.all([
+  const wantDetail =
+    playoffWeekStart != null && week >= playoffWeekStart - CLINCH_DETAIL_WEEKS;
+  const [standings, projection, pickOwners, outlook] = await Promise.all([
     getSeasonStandings(seasonId),
     getPlayoffProjection(seasonId),
     getPickOwners(seasonYear + 1),
+    wantDetail ? getPlayoffOutlook(seasonId, playoffWeekStart ?? null, null) : Promise.resolve(null),
   ]);
+  const clinchById = new Map(
+    (outlook?.scenarios?.teams ?? []).map((t) => [t.franchiseId, t.clinch])
+  );
+  const clinchOf = (id: string) => clinchById.get(id) ?? null;
   const field = projection.field.filter((t) => t.isIn && t.seed != null);
   if (standings.length === 0 || field.length === 0) return null;
 
@@ -102,19 +124,21 @@ export async function getPlayoffPicture(
     wins: s.wins ?? 0,
     losses: s.losses ?? 0,
     ties: s.ties ?? 0,
+    clinch: clinchOf(s.franchiseId),
   });
 
   return {
+    seasonYear,
     field: [...field]
       .sort((a, b) => (a.seed ?? 99) - (b.seed ?? 99))
       .map((t) => ({
-        ...teamOf(t),
+        ...teamOf(t, clinchOf(t.franchiseId)),
         seed: t.seed as number,
         isDivisionWinner: t.isDivisionWinner,
         tag: tagOf(t.franchiseId),
       })),
     firstOut: projection.firstOut
-      ? { ...teamOf(projection.firstOut), tag: tagOf(projection.firstOut.franchiseId) }
+      ? { ...teamOf(projection.firstOut, clinchOf(projection.firstOut.franchiseId)), tag: tagOf(projection.firstOut.franchiseId) }
       : null,
     draftWatch: watch.entries.flatMap((e) => {
       const s = standingById.get(e.franchiseId);
