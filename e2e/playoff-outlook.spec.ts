@@ -36,6 +36,14 @@ test.describe(`/playoffs/${YEAR} outlook`, () => {
     for (const card of await cards.all()) {
       await expect(card).toContainText(/Can finish|Finishes|Out of the playoffs/);
     }
+    // Alternatives are separated by an explicit "or" and never start with
+    // the old "Lose and" phrasing.
+    for (const list of await page.getByTestId("scenario-paths").all()) {
+      const items = list.locator("li");
+      const n = await items.count();
+      for (let i = 1; i < n; i++) await expect(items.nth(i)).toContainText(/^or/);
+    }
+    expect(await page.getByTestId("playoff-outlook").innerText()).not.toContain("Lose and");
     // No em-dashes in generated copy.
     expect(await page.getByTestId("playoff-outlook").innerText()).not.toContain("—");
   });

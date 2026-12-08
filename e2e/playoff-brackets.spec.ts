@@ -276,7 +276,7 @@ test.describe("#201: the Toilet Bowl champion across the shame surfaces", () => 
   test("a franchise trophy case shows its Toilet Bowl seasons", async ({
     page,
   }) => {
-    await page.goto("/teams/olave-garden");
+    await page.goto("/teams/real-olave-garden");
 
     const trophyCase = page.getByTestId("franchise-trophy-case");
     await expect(trophyCase).toBeVisible();

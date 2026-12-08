@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
   computePlayoffScenarios,
-  conditionText,
+  scenarioPaths,
+  type Condition,
   type ScenarioTeam,
 } from "./playoff-scenarios";
 import type { TiebreakGame } from "@/lib/nfl-tiebreakers";
@@ -54,8 +55,8 @@ describe("computePlayoffScenarios", () => {
     // c (1-2) can only tie b (2-1) by beating it, which splits their
     // head-to-head; whatever decides that, a printed condition is a game
     // result for c's own game first.
-    for (const cond of berth?.conditions ?? []) {
-      expect(conditionText(cond, "c", name)).toMatch(/^(Win|Lose)/);
+    for (const l of scenarioPaths(berth?.conditions ?? [], "c", name)) {
+      expect(l).toMatch(/^(Win|Loss)/);
     }
     expect(c.clinch).toBeNull();
   });
@@ -79,5 +80,40 @@ describe("computePlayoffScenarios", () => {
   it("returns null when too many games remain to enumerate", () => {
     const remaining = Array.from({ length: 13 }, () => ({ a: "a", b: "b" }));
     expect(computePlayoffScenarios({ ...base, remaining })).toBeNull();
+  });
+});
+
+describe("scenarioPaths", () => {
+  const name = (id: string) => id.toUpperCase();
+  const own = (win: boolean) => ({ own: true, winnerId: win ? "me" : "opp", loserId: win ? "opp" : "me" });
+  const other = (w: string, l: string) => ({ own: false, winnerId: w, loserId: l });
+
+  it("groups help-only paths behind a loss when a win alone is enough", () => {
+    const conds: Condition[] = [
+      { clauses: [own(true)] },
+      { clauses: [other("a", "b")] },
+      { clauses: [other("c", "d")] },
+    ];
+    expect(scenarioPaths(conds, "me", name)).toEqual(["Win", "Loss and (A beats B or C beats D)"]);
+  });
+
+  it("keeps multi-game help readable inside the alternatives", () => {
+    const conds: Condition[] = [
+      { clauses: [own(true), other("a", "b")] },
+      { clauses: [own(true), other("c", "d"), other("e", "f")] },
+    ];
+    expect(scenarioPaths(conds, "me", name)).toEqual([
+      "Win and (A beats B or both C beats D and E beats F)",
+    ]);
+  });
+
+  it("an elimination line reads off the loss", () => {
+    const conds: Condition[] = [{ clauses: [own(false)] }, { clauses: [other("a", "b"), other("c", "d")] }];
+    expect(scenarioPaths(conds, "me", name)).toEqual(["Loss", "Win and both A beats B and C beats D"]);
+  });
+
+  it("help that works either way says so", () => {
+    const conds: Condition[] = [{ clauses: [other("a", "b")] }];
+    expect(scenarioPaths(conds, "me", name)).toEqual(["Win or lose, if A beats B"]);
   });
 });

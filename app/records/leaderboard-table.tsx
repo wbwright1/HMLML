@@ -7,7 +7,7 @@ import { SeasonSelector } from "@/components/season-selector";
 import { EmptyState } from "@/components/empty-state";
 import type { LeaderboardEntry } from "@/lib/queries/records";
 
-type SortKey = "wins" | "pointsScored" | "pointsAgainst";
+type SortKey = "wins" | "winPct" | "pointsScored" | "pointsAgainst";
 
 interface LeaderboardTableProps {
   allTimeData: LeaderboardEntry[];
@@ -31,6 +31,15 @@ interface LeaderboardTableProps {
 function winPctOf(e: LeaderboardEntry): number {
   const total = e.wins + e.losses + e.ties;
   return total > 0 ? (e.wins + e.ties * 0.5) / total : 0;
+}
+
+/**
+ * "62.5%". Win% sits beside the record because two franchises are expansion
+ * teams with fewer seasons, so all-time win totals alone undersell them.
+ */
+function formatWinPct(e: LeaderboardEntry): string {
+  const total = e.wins + e.losses + e.ties;
+  return total > 0 ? `${(winPctOf(e) * 100).toFixed(1)}%` : "-";
 }
 
 export function LeaderboardTable({
@@ -91,8 +100,8 @@ export function LeaderboardTable({
 
   const data = useMemo(() => {
     return [...source].sort((a, b) => {
-      const aVal = a[sortKey];
-      const bVal = b[sortKey];
+      const aVal = sortKey === "winPct" ? winPctOf(a) : a[sortKey];
+      const bVal = sortKey === "winPct" ? winPctOf(b) : b[sortKey];
       return sortDesc ? bVal - aVal : aVal - bVal;
     });
   }, [source, sortKey, sortDesc]);
@@ -231,6 +240,9 @@ export function LeaderboardTable({
                   <th scope="col" {...sortableHeaderProps("wins")}>
                     Rec{sortIndicator("wins")}
                   </th>
+                  <th scope="col" {...sortableHeaderProps("winPct")}>
+                    Win%{sortIndicator("winPct")}
+                  </th>
                   <th scope="col" {...sortableHeaderProps("pointsScored")}>
                     PF{sortIndicator("pointsScored")}
                   </th>
@@ -359,7 +371,7 @@ function DivisionDesktopRows({
   return (
     <>
       <tr className="border-b border-divider bg-surface-muted">
-        <td colSpan={6} className="py-2 px-4">
+        <td colSpan={7} className="py-2 px-4">
           <DivisionHeader group={group} />
         </td>
       </tr>
@@ -441,6 +453,12 @@ function DesktopRow({
       <td className={`py-3.5 pr-4 text-right font-mono text-sm tabular-nums font-bold ${statText}`}>
         {record(entry)}
       </td>
+      <td
+        data-testid="leaderboard-win-pct"
+        className={`py-3.5 pr-4 text-right font-mono text-sm tabular-nums ${statText}`}
+      >
+        {formatWinPct(entry)}
+      </td>
       <td className={`py-3.5 pr-4 text-right font-mono text-sm tabular-nums ${statText}`}>
         {entry.pointsScored.toFixed(1)}
       </td>
@@ -515,6 +533,10 @@ function MobileCard({
             isLeader ? "text-text-secondary" : "text-text-tertiary"
           }`}
         >
+          <span className="font-mono tabular-nums" data-testid="leaderboard-win-pct">
+            {formatWinPct(entry)}
+          </span>
+          {" · "}
           <span className="font-mono tabular-nums">
             {entry.pointsScored.toFixed(1)}
           </span>{" "}
