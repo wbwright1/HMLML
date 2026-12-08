@@ -678,10 +678,10 @@
     /* Geometry variables live on the root so the placement lane, which sits
        outside the scroll track, shares the same scale as the stage. */
     .bracket-root {
-        --bk-cell-w: 200px;
+        --bk-cell-w: 220px;
         --bk-cell-h: 64px;
         --bk-pitch: 92px;
-        --bk-col: 228px;
+        --bk-col: 248px;
         --bk-stub: 14px;
         --bk-head: 40px;
         --bk-cap-w: 190px;
@@ -701,10 +701,10 @@
 
     @media (min-width: 1024px) {
         .bracket-root {
-            --bk-cell-w: 248px;
+            --bk-cell-w: 272px;
             --bk-cell-h: 76px;
             --bk-pitch: 108px;
-            --bk-col: 284px;
+            --bk-col: 308px;
             --bk-stub: 18px;
             --bk-head: 44px;
             --bk-cap-w: 228px;
@@ -798,15 +798,14 @@
         background: var(--accent-warm-light);
     }
 
-    .bracket-dot {
-        width: 7px;
-        height: 7px;
-        border-radius: 50%;
+    /* Neutral stand-in for the 20px FranchiseLogo crest while a slot waits on
+       its feeder: same footprint (and crest radius) so names line up. */
+    .bracket-crest-slot {
+        width: 20px;
+        height: 20px;
+        border-radius: 6px;
+        border: 1px dashed var(--text-muted);
         flex: none;
-    }
-    .bracket-dot[data-hollow="true"] {
-        background: none;
-        border: 1px solid var(--text-muted);
     }
     .bracket-name {
         font-size: 12px;
@@ -874,10 +873,6 @@
         .bracket-chip {
             border-radius: 4px;
             padding: 2px 5px;
-        }
-        .bracket-dot {
-            width: 8px;
-            height: 8px;
         }
     }
 

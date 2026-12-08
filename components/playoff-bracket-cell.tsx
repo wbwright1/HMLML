@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { FranchiseLogo } from "@/components/franchise-logo";
 import { TeamLink } from "@/components/team-link";
 import type { BracketType } from "@/lib/playoff-bracket";
 import type {
@@ -27,8 +28,25 @@ import {
 
 const DASH = "–";
 
-function dotColor(color: string | null | undefined): string {
-  return color ?? "var(--text-muted)";
+/** Crest size in bracket rows: the compact/slate size from the design doc. */
+const CREST_PX = 20;
+
+/**
+ * The franchise crest at the head of a row. Decorative: the full name sits
+ * immediately beside it in the same row.
+ */
+function BracketCrest({ team }: { team: BracketTeam }) {
+  return (
+    <FranchiseLogo
+      slug={team.franchiseSlug}
+      name={team.franchiseName}
+      abbreviation={team.franchiseAbbreviation ?? undefined}
+      brandingColor={team.franchiseBrandingColor ?? undefined}
+      avatarUrl={team.avatarUrl}
+      size={CREST_PX}
+      decorative
+    />
+  );
 }
 
 /** The score a cell shows: real once played, an en dash while pending. */
@@ -68,11 +86,7 @@ function TeamRow({
       data-tone={advanced && isToiletBowl ? "sank" : undefined}
       className="bracket-row"
     >
-      <span
-        className="bracket-dot"
-        style={{ background: dotColor(team.franchiseBrandingColor) }}
-        aria-hidden="true"
-      />
+      <BracketCrest team={team} />
       {isLinked(match) ? (
         <span className="bracket-name">{team.franchiseName}</span>
       ) : (
@@ -118,7 +132,7 @@ function PendingRow({
       data-state="pending"
       className="bracket-row"
     >
-      <span className="bracket-dot" data-hollow="true" aria-hidden="true" />
+      <span className="bracket-crest-slot" aria-hidden="true" />
       <span className="bracket-sub">
         {fromMatch != null ? getFeederLabel(bracketType, fromMatch) : "TBD"}
       </span>
@@ -164,11 +178,7 @@ export function BracketCell({
       {cell.kind === "bye" && cell.byeTeam ? (
         <>
           <div className="bracket-row">
-            <span
-              className="bracket-dot"
-              style={{ background: dotColor(cell.byeTeam.franchiseBrandingColor) }}
-              aria-hidden="true"
-            />
+            <BracketCrest team={cell.byeTeam} />
             <TeamLink
               slug={cell.byeTeam.franchiseSlug}
               className="bracket-name font-bold text-text-primary"

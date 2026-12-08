@@ -14,7 +14,7 @@ import {
   type NewPlayerWeekStats,
   type NewNflGame,
 } from "@/lib/db/schema";
-import { eq, and, sql } from "drizzle-orm";
+import { eq, and, sql, notInArray } from "drizzle-orm";
 import {
   getLeague,
   getLeagueMatchups,
@@ -806,6 +806,16 @@ export async function upsertPlayerWeekPoints(
   const rows = [...rowMap.values()];
   if (rows.length === 0) return 0;
 
+  // Upsert alone never removes a player who LEFT a roster, so every trade,
+  // drop or waiver this season left the old roster's row behind for that
+  // week (and every pre-synced week after it): a phantom "started, 0 points"
+  // row that the week wrap then crowned Dud of the week (Christian McCaffrey
+  // on Foopus after his trade to Tokyo, 2026 Week 13). After the upsert,
+  // each roster in this payload keeps exactly the players Sleeper lists for
+  // it this week. Rosters missing from the payload, or listed with no
+  // players at all (a partial API response), are left untouched.
+  const keepByRoster = rosterPlayerSets(sleeperMatchups, rosterToFranchise);
+
   for (const batch of chunk(rows, 100)) {
     await db
       .insert(playerWeekPoints)
@@ -829,7 +839,42 @@ export async function upsertPlayerWeekPoints(
       });
   }
 
+  for (const [rosterId, keep] of keepByRoster) {
+    await db
+      .delete(playerWeekPoints)
+      .where(
+        and(
+          eq(playerWeekPoints.seasonId, seasonId),
+          eq(playerWeekPoints.week, week),
+          eq(playerWeekPoints.rosterId, rosterId),
+          notInArray(playerWeekPoints.playerId, [...keep])
+        )
+      );
+  }
+
   return rows.length;
+}
+
+/**
+ * The players each mapped roster carries in a week's matchup payload
+ * (starters and bench), keyed by roster id. A roster with no players at all
+ * is omitted so a partial response can never wipe its rows. Pure, exported
+ * for tests.
+ */
+export function rosterPlayerSets(
+  sleeperMatchups: readonly SleeperMatchup[],
+  rosterToFranchise: Map<string, string>
+): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const m of sleeperMatchups) {
+    const rosterId = String(m.roster_id);
+    if (!rosterToFranchise.has(rosterId)) continue;
+    const ids = new Set(
+      [...(m.players ?? []), ...(m.starters ?? [])].filter((id) => id && id !== "0")
+    );
+    if (ids.size > 0) out.set(rosterId, ids);
+  }
+  return out;
 }
 
 /**
