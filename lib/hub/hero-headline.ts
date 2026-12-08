@@ -13,7 +13,13 @@
 //   * recap not shown: lead with THIS week's slate (a clash of unbeatens, two
 //     winless teams meeting, a division lead in play, a named rivalry, a
 //     winless team's next opponent), then fall through to the finals rungs.
-// The choice varies with what happened, never with a rotating pool.
+// The rung varies with what happened. Within that, a weekly seed (heroSeed)
+// rotates which firing rung leads and which phrasing each rung uses, so a
+// league where a 40-point blowout happens every week does not read "It was
+// not that close." every week (Blake, 2026-12-08). The seed is deterministic
+// per season and week, so ISR renders, the generator's hero-number guard,
+// and every reload agree on the same line. Every variant is literally true
+// of the same inputs; only the wording changes.
 
 import { daysUntil } from "@/lib/hub/live-pill-label";
 import { kickoffWeekdayName } from "@/lib/hub/between-weeks";
@@ -99,6 +105,26 @@ export interface HeroHeadlineInput {
   slate: readonly HeroSlateGame[];
   /** Every team's record going into the week (for the unbeaten count). */
   standings: readonly HeroSlateTeam[];
+  /**
+   * Weekly variety seed (heroSeed(seasonYear, week)). Omitted or 0 keeps the
+   * sharpest rung first with each rung's original phrasing.
+   */
+  seed?: number;
+}
+
+/** The deterministic weekly seed every hero caller shares. */
+export function heroSeed(seasonYear: number, week: number): number {
+  return seasonYear * 100 + week;
+}
+
+/**
+ * One phrasing out of a rung's pool. Each rung offsets the seed by its own
+ * salt so two rungs on the same week do not march through their pools in
+ * lockstep.
+ */
+function pickVariant<T>(pool: readonly T[], seed: number, salt: number): T {
+  const i = (((seed * 7 + salt * 13) % pool.length) + pool.length) % pool.length;
+  return seed === 0 ? pool[0] : pool[i];
 }
 
 export type HeroRung =
@@ -194,15 +220,30 @@ function decided(finals: readonly HeroFinal[]): HeroFinal[] {
   return finals.filter((f) => f.margin > 0);
 }
 
-function mercyRung(finals: readonly HeroFinal[]): HeroLine | null {
+function mercyRung(finals: readonly HeroFinal[], seed = 0): HeroLine | null {
   const worst = decided(finals).reduce<HeroFinal | null>(
     (best, f) => (!best || f.margin > best.margin ? f : best),
     null
   );
   if (!worst || worst.margin < HERO_MERCY_MARGIN) return null;
+  const L = worst.loser.name;
+  const W = worst.winner.name;
+  const m = pts(worst.margin);
+  const text = pickVariant(
+    [
+      `${L} lost by ${m}. It was not that close.`,
+      `${W} beat ${L} by ${m}. Somebody check on ${L}.`,
+      `${L} got buried by ${m} points.`,
+      `${W} won by ${m}, and ${L} never really showed up.`,
+      `${m} points. That is how far behind ${L} finished.`,
+      `${W} ran ${L} off the field by ${m}.`,
+    ],
+    seed,
+    1
+  );
   return line(
     "mercy",
-    `${worst.loser.name} lost by ${pts(worst.margin)}. It was not that close.`,
+    text,
     "blowout",
     [worst.loser.franchiseId, worst.winner.franchiseId]
   );
@@ -212,7 +253,7 @@ function allSides(finals: readonly HeroFinal[]): HeroFinalSide[] {
   return finals.flatMap((f) => [f.winner, f.loser]);
 }
 
-function monsterRung(finals: readonly HeroFinal[]): HeroLine | null {
+function monsterRung(finals: readonly HeroFinal[], seed = 0): HeroLine | null {
   const sides = allSides(finals);
   if (sides.length === 0) return null;
   const top = sides.reduce((a, b) => (b.points > a.points ? b : a));
@@ -220,41 +261,81 @@ function monsterRung(finals: readonly HeroFinal[]): HeroLine | null {
   // "and the rest of the league noticed" needs the top score to be the top
   // score alone: a shared high is not a statement about one team.
   if (sides.filter((s) => s.points === top.points).length > 1) return null;
+  const T = top.name;
+  const p = pts(top.points);
   return line(
     "monster",
-    `${top.name} put up ${pts(top.points)} and the rest of the league noticed.`,
+    pickVariant(
+      [
+        `${T} put up ${p} and the rest of the league noticed.`,
+        `${T} dropped ${p} on the league.`,
+        `${p} from ${T}. Everybody else, take notes.`,
+        `${T} hung ${p}. The rest of the league is still recalculating.`,
+        `${T} posted ${p}, the kind of week people screenshot.`,
+      ],
+      seed,
+      2
+    ),
     "monster-score",
     [top.franchiseId]
   );
 }
 
-function photoFinishRung(finals: readonly HeroFinal[]): HeroLine | null {
+function photoFinishRung(finals: readonly HeroFinal[], seed = 0): HeroLine | null {
   const closest = decided(finals).reduce<HeroFinal | null>(
     (best, f) => (!best || f.margin < best.margin ? f : best),
     null
   );
   if (!closest || closest.margin > HERO_PHOTO_MARGIN) return null;
+  const L = closest.loser.name;
+  const W = closest.winner.name;
+  const m = pts(closest.margin);
   return line(
     "photo-finish",
-    `Decided by ${pts(closest.margin)}. ${closest.loser.name} is still refreshing the box score.`,
+    pickVariant(
+      [
+        `Decided by ${m}. ${L} is still refreshing the box score.`,
+        `${W} survived ${L} by ${m}.`,
+        `${L} came up ${m} short. That one will sting all week.`,
+        `${m} points. That was the whole gap between ${W} and ${L}.`,
+        `${W} got out alive, by ${m}.`,
+      ],
+      seed,
+      3
+    ),
     "photo-finish",
     [closest.loser.franchiseId, closest.winner.franchiseId]
   );
 }
 
-function dudRung(finals: readonly HeroFinal[]): HeroLine | null {
+function dudRung(finals: readonly HeroFinal[], seed = 0): HeroLine | null {
   const sides = allSides(finals);
   if (sides.length === 0) return null;
   const low = sides.reduce((a, b) => (b.points < a.points ? b : a));
   if (low.points > HERO_DUD_SCORE) return null;
   if (sides.filter((s) => s.points === low.points).length > 1) return null;
-  return line("dud", `${low.name} managed ${pts(low.points)}. That was the whole week.`, "dud", [
-    low.franchiseId,
-  ]);
+  const T = low.name;
+  const p = pts(low.points);
+  const text = pickVariant(
+    [
+      `${T} managed ${p}. That was the whole week.`,
+      `${T} scored ${p}. Total.`,
+      `${p} points from ${T}. That is the entire box score.`,
+      `${T} put up ${p} and called it a week.`,
+    ],
+    seed,
+    4
+  );
+  return line("dud", text, "dud", [low.franchiseId]);
 }
 
-function finalsRungs(finals: readonly HeroFinal[]): HeroLine[] {
-  return [mercyRung(finals), monsterRung(finals), photoFinishRung(finals), dudRung(finals)].filter(
+function finalsRungs(finals: readonly HeroFinal[], seed = 0): HeroLine[] {
+  return [
+    mercyRung(finals, seed),
+    monsterRung(finals, seed),
+    photoFinishRung(finals, seed),
+    dudRung(finals, seed),
+  ].filter(
     (l): l is HeroLine => l != null
   );
 }
@@ -272,9 +353,18 @@ function unbeatenClashRung(input: HeroHeadlineInput): HeroLine | null {
   const rec = record(gotw.a);
   const count = input.standings.filter((t) => isUnbeaten(t) && record(t) === rec).length;
   if (count < 2) return null;
+  const seed = input.seed ?? 0;
   const text =
     count === 2
-      ? `Two teams are ${rec}, and they play each other this week.`
+      ? pickVariant(
+          [
+            `Two teams are ${rec}, and they play each other this week.`,
+            `Only two teams are still ${rec}. One of them will not be by Monday.`,
+            `${gotw.a.name} and ${gotw.b.name} are both ${rec}. Not for long.`,
+          ],
+          seed,
+          5
+        )
       : `${countWord(count)} teams are ${rec}. Two of them play each other this week.`;
   return line("unbeaten-clash", text, "slate", [gotw.a.franchiseId, gotw.b.franchiseId]);
 }
@@ -282,9 +372,19 @@ function unbeatenClashRung(input: HeroHeadlineInput): HeroLine | null {
 function winlessClashRung(input: HeroHeadlineInput): HeroLine | null {
   const clash = gotwFirst(input.slate).find((g) => isWinless(g.a) && isWinless(g.b));
   if (!clash || games(clash.a) !== games(clash.b)) return null;
+  const worse = formatRecord(0, clash.a.losses + 1, 0);
+  const now = formatRecord(0, clash.a.losses, 0);
   return line(
     "winless-clash",
-    `Somebody is about to be ${formatRecord(0, clash.a.losses + 1, 0)}.`,
+    pickVariant(
+      [
+        `Somebody is about to be ${worse}.`,
+        `${clash.a.name} and ${clash.b.name} are both ${now}. Somebody has to win this one.`,
+        `The ${now} bowl is on the slate.`,
+      ],
+      input.seed ?? 0,
+      6
+    ),
     "slate",
     [clash.a.franchiseId, clash.b.franchiseId]
   );
@@ -297,7 +397,15 @@ function divisionFlipRung(input: HeroHeadlineInput): HeroLine | null {
   if (!game) return null;
   return line(
     "division-flip",
-    `${game.a.name} and ${game.b.name} play for a share of ${game.divisionName}.`,
+    pickVariant(
+      [
+        `${game.a.name} and ${game.b.name} play for a share of ${game.divisionName}.`,
+        `A share of ${game.divisionName} is on the line: ${game.a.name} against ${game.b.name}.`,
+        `Whoever wins ${game.a.name} against ${game.b.name} walks out with at least a share of ${game.divisionName}.`,
+      ],
+      input.seed ?? 0,
+      7
+    ),
     "slate",
     [game.a.franchiseId, game.b.franchiseId]
   );
@@ -309,7 +417,15 @@ function namedRivalryRung(input: HeroHeadlineInput): HeroLine | null {
   return line(
     "named-rivalry",
     game.isGameOfWeek
-      ? `${game.namedRivalry.name} is the Game of the Week.`
+      ? pickVariant(
+          [
+            `${game.namedRivalry.name} is the Game of the Week.`,
+            `${game.namedRivalry.name} headlines the week.`,
+            `It is ${game.namedRivalry.name} week.`,
+          ],
+          input.seed ?? 0,
+          8
+        )
       : `${game.namedRivalry.name} is back on the slate.`,
     "slate",
     [game.a.franchiseId, game.b.franchiseId]
@@ -331,7 +447,14 @@ function winlessWatchRung(input: HeroHeadlineInput): HeroLine | null {
   if (!best) return null;
   return line(
     "winless-watch",
-    `${best.team.name} is ${record(best.team)} and gets ${best.opp.name} (${record(best.opp)}) next.`,
+    pickVariant(
+      [
+        `${best.team.name} is ${record(best.team)} and gets ${best.opp.name} (${record(best.opp)}) next.`,
+        `Still ${record(best.team)}, ${best.team.name} draws ${best.opp.name} (${record(best.opp)}) this week.`,
+      ],
+      input.seed ?? 0,
+      9
+    ),
     "slate",
     [best.team.franchiseId, best.opp.franchiseId]
   );
@@ -357,10 +480,21 @@ function slateRungs(input: HeroHeadlineInput): HeroLine[] {
  * the first whose rung differs from the headline's.
  */
 export function heroHeadlineLadder(input: HeroHeadlineInput): HeroLine[] {
-  const finals = finalsRungs(input.priorFinals);
+  const seed = input.seed ?? 0;
+  const finals = finalsRungs(input.priorFinals, seed);
   const slate = slateRungs(input);
-  const ordered = input.recapShown ? [...finals, ...slate] : [...slate, ...finals];
+  // The leading group rotates by the weekly seed among the rungs that fire,
+  // so a week where the mercy rung fires again can still lead with the
+  // monster score or the photo finish. Seed 0 keeps strict preference order.
+  const lead = rotate(input.recapShown ? finals : slate, seed);
+  const ordered = input.recapShown ? [...lead, ...slate] : [...lead, ...finals];
   return [...ordered, { rung: "fallback", text: HERO_FALLBACK_HEADLINE, claim: NO_HERO_CLAIM }];
+}
+
+function rotate<T>(xs: readonly T[], seed: number): T[] {
+  if (xs.length < 2 || seed === 0) return [...xs];
+  const k = seed % xs.length;
+  return [...xs.slice(k), ...xs.slice(0, k)];
 }
 
 /** The hero headline: the sharpest true line for this week. */

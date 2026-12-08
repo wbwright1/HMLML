@@ -160,6 +160,13 @@ test.describe("bracket shape regressions", () => {
   }) => {
     await page.goto("/playoffs/2026");
 
+    // While regular-season games remain, the page shows the projected
+    // outlook instead of Sleeper's provisional bracket (playoff-outlook.spec).
+    test.skip(
+      (await page.getByTestId("playoff-outlook").count()) > 0,
+      "regular season still in progress: covered by playoff-outlook.spec.ts"
+    );
+
     await expect(page.getByTestId("bracket-winners")).toBeVisible();
     await expect(page.getByTestId("bracket-losers")).toBeVisible();
 

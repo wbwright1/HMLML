@@ -5,6 +5,7 @@ import {
   heroDekFromData,
   heroKickerTail,
   heroFactLine,
+  heroSeed,
   numeralSegments,
   repeatsHeroNumber,
   finalsFromPairedMatchups,
@@ -444,5 +445,50 @@ describe("finalsFromPairedMatchups", () => {
       ])
     ).toEqual([]);
     expect(finalsFromPairedMatchups([])).toEqual([]);
+  });
+});
+
+describe("heroHeadline: weekly variety (heroSeed)", () => {
+  const weeks = Array.from({ length: 14 }, (_, i) => heroSeed(2026, i + 1));
+
+  it("the same inputs read differently across a season of weeks", () => {
+    const texts = new Set(weeks.map((seed) => heroHeadline({ ...LIVE, seed }).text));
+    // Fourteen weeks of the same blowout must not print one sentence.
+    expect(texts.size).toBeGreaterThanOrEqual(5);
+  });
+
+  it("is deterministic for a given season and week", () => {
+    const seed = heroSeed(2026, 9);
+    expect(heroHeadline({ ...LIVE, seed })).toEqual(heroHeadline({ ...LIVE, seed }));
+  });
+
+  it("rotates which firing finals rung leads, never leading with the slate while the recap shows", () => {
+    const rungs = new Set(weeks.map((seed) => heroHeadline({ ...LIVE, seed }).rung));
+    expect(rungs.has("mercy")).toBe(true);
+    expect(rungs.has("monster")).toBe(true);
+    for (const r of rungs) expect(["mercy", "monster", "photo-finish", "dud"]).toContain(r);
+  });
+
+  it("every variant keeps the rung's numbers and names (the claim stays true)", () => {
+    for (const seed of weeks) {
+      const h = heroHeadline({ ...LIVE, seed });
+      if (h.rung === "mercy") {
+        expect(h.text).toContain("64.2");
+        expect(h.text).toContain("Taking Boutte");
+      }
+      if (h.rung === "monster") {
+        expect(h.text).toContain("204.9");
+        expect(h.text).toContain("The Tokyo Thunderbirds");
+      }
+      expect(h.text).not.toMatch(/—/);
+    }
+  });
+
+  it("the dek never repeats the headline's rung under any seed", () => {
+    for (const seed of weeks) {
+      const h = heroHeadline({ ...LIVE, seed });
+      const dek = heroDekFromData({ ...LIVE, seed }, h);
+      expect(dek).not.toBe(h.text);
+    }
   });
 });
