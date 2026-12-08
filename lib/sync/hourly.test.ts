@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { shouldSkipHourlySync, OFFSEASON_SYNC_INTERVAL_MS } from "./hourly";
+import { shouldSkipHourlySync, OFFSEASON_SYNC_INTERVAL_MS, rosterPlayerSets } from "./hourly";
+import type { SleeperMatchup } from "@/lib/sleeper-schemas";
 
 const NOW = new Date("2026-06-15T12:00:00Z");
 const ago = (ms: number) => new Date(NOW.getTime() - ms);
@@ -35,5 +36,28 @@ describe("shouldSkipHourlySync", () => {
   it("honors a custom interval", () => {
     expect(shouldSkipHourlySync("off", ago(30_000), NOW, 60_000)).toBe(true);
     expect(shouldSkipHourlySync("off", ago(90_000), NOW, 60_000)).toBe(false);
+  });
+});
+
+describe("rosterPlayerSets", () => {
+  const m = (roster_id: number, players: string[] | null, starters: string[] = []) =>
+    ({ roster_id, matchup_id: 1, players, starters, points: 0 }) as unknown as SleeperMatchup;
+  const map = new Map([
+    ["1", "f1"],
+    ["2", "f2"],
+  ]);
+
+  it("keeps each mapped roster's starters and bench, minus empty slots", () => {
+    const sets = rosterPlayerSets([m(1, ["a", "b"], ["a", "0"])], map);
+    expect([...sets.get("1")!].sort()).toEqual(["a", "b"]);
+  });
+
+  it("never returns an empty set, so a partial payload cannot wipe a roster", () => {
+    const sets = rosterPlayerSets([m(1, null, []), m(2, [], ["0"])], map);
+    expect(sets.size).toBe(0);
+  });
+
+  it("skips rosters with no franchise mapping", () => {
+    expect(rosterPlayerSets([m(9, ["x"])], map).size).toBe(0);
   });
 });
