@@ -99,10 +99,10 @@ test.describe("Site search — API contract", () => {
   const ABBREVIATION_CASES: [string, string][] = [
     ["TTT", "the-tokyo-thunderbirds"],
     ["OMM", "of-mice-and-mendoza"],
-    ["PTP", "pay-the-price"],
+    ["KWO", "kenneth-walker-and-others"],
     ["LDL", "latter-day-lamb-special"],
     ["BGS", "bucky-s-general-store"],
-    ["OG", "olave-garden"],
+    ["ROG", "real-olave-garden"],
   ];
 
   test("every franchise carries a well-formed abbreviation", async ({

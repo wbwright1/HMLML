@@ -317,7 +317,7 @@ function sufficientConditions(
   input: ScenarioInput,
   id: string,
   pred: Pred,
-  limit = 4
+  limit = 6
 ): Condition[] {
   const n = input.remaining.length;
   const good = outcomes.map((o) => !o.pointsDependent.has(id) && pred(o, id));
@@ -450,22 +450,59 @@ export function computePlayoffScenarios(input: ScenarioInput): ScenarioResult | 
 // ---------------------------------------------------------------------------
 
 /**
- * One condition as a phrase for team `teamId`: "Win", "Lose and Foopus beats
- * Vanilla Vick", "Foopus beats Vanilla Vick and Taking Boutte beats
- * McCarthyism".
+ * The ways a team gets somewhere, as lines a reader can parse: each line is
+ * one alternative (the lines are OR), and inside a line "and" is AND.
+ * Conditions are grouped by the team's own result so the copy reads
+ * "Win", "Loss and (Foopus beats Vanilla Vick or Taking Boutte beats
+ * McCarthyism)" instead of one "Lose and ..." line per combination (Blake,
+ * 2026-12-08). When a win alone is enough, a condition that does not mention
+ * the team's own game only matters after a loss, so it joins the loss line
+ * (and the reverse for a loss alone, as in elimination lines).
  */
-export function conditionText(
-  c: Condition,
+export function scenarioPaths(
+  conditions: readonly Condition[],
   teamId: string,
   nameOf: (id: string) => string
-): string {
-  const others = c.clauses
-    .filter((cl) => !cl.own)
-    .map((cl) => `${nameOf(cl.winnerId)} beats ${nameOf(cl.loserId)}`);
-  const own = c.clauses.find((cl) => cl.own);
-  if (!own) return others.join(" and ");
-  const lead = own.winnerId === teamId ? "Win" : "Lose";
-  return others.length === 0 ? lead : `${lead} and ${others.join(" and ")}`;
+): string[] {
+  const clauseText = (cl: ConditionClause) => `${nameOf(cl.winnerId)} beats ${nameOf(cl.loserId)}`;
+  const groups: Record<"win" | "loss" | "either", string[][]> = { win: [], loss: [], either: [] };
+  for (const c of conditions) {
+    const own = c.clauses.find((cl) => cl.own);
+    const rest = c.clauses.filter((cl) => !cl.own).map(clauseText);
+    const key = !own ? "either" : own.winnerId === teamId ? "win" : "loss";
+    groups[key].push(rest);
+  }
+  const winAlone = groups.win.some((r) => r.length === 0);
+  const lossAlone = groups.loss.some((r) => r.length === 0);
+  if (winAlone && !lossAlone) {
+    groups.loss.push(...groups.either);
+    groups.either = [];
+  } else if (lossAlone && !winAlone) {
+    groups.win.push(...groups.either);
+    groups.either = [];
+  }
+
+  const alternatives = (rests: string[][]): string => {
+    const parts = rests.map((r) => (r.length > 1 ? `both ${r.join(" and ")}` : r[0]));
+    return parts.length === 1 ? parts[0] : `(${parts.join(" or ")})`;
+  };
+  const line = (lead: string, rests: string[][]): string | null => {
+    if (rests.length === 0) return null;
+    if (rests.some((r) => r.length === 0)) return lead;
+    return `${lead} and ${alternatives(rests.filter((r) => r.length > 0))}`;
+  };
+
+  const out: string[] = [];
+  const win = line("Win", groups.win);
+  const loss = line("Loss", groups.loss);
+  // The single-result line leads ("Loss" first in an elimination list).
+  const ordered = lossAlone && !winAlone ? [loss, win] : [win, loss];
+  for (const l of ordered) if (l) out.push(l);
+  if (groups.either.length > 0) {
+    const parts = groups.either.map((r) => (r.length > 1 ? `both ${r.join(" and ")}` : r[0]));
+    out.push(`Win or lose, if ${parts.join(" or ")}`);
+  }
+  return out;
 }
 
 /** "the 1st seed" / "a bye" / "a playoff spot". */

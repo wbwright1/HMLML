@@ -69,7 +69,7 @@ test.describe("franchise branding colors reach the DOM", () => {
       CURATED_FRANCHISE_COLORS["710650554438709248"]
     );
 
-    await page.goto("/teams/olave-garden");
+    await page.goto("/teams/real-olave-garden");
 
     const crest = page.locator("[data-branding='true']").first();
     await expect(crest).toBeVisible();

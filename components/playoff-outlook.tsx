@@ -2,7 +2,7 @@ import { FranchiseLogo } from "@/components/franchise-logo";
 import { TeamLink } from "@/components/team-link";
 import { PlayoffBracketStage } from "@/components/playoff-bracket-stage";
 import {
-  conditionText,
+  scenarioPaths,
   targetText,
   type ClinchStatus,
   type TeamScenario,
@@ -55,6 +55,24 @@ function rangeText(s: TeamScenario): React.ReactNode {
   );
 }
 
+/**
+ * Alternatives, one per row, with an explicit "or" between rows so a reader
+ * never has to guess whether the rows are AND or OR. Inside a row, "and"
+ * means both.
+ */
+function PathList({ lines }: { lines: string[] }) {
+  return (
+    <ul data-testid="scenario-paths" className="space-y-1 text-body-sm text-text-secondary">
+      {lines.map((l, i) => (
+        <li key={i}>
+          {i > 0 && <span className="mr-1 text-caption font-semibold text-text-tertiary">or</span>}
+          {l}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function ScenarioCard({
   team,
   scenario,
@@ -100,11 +118,7 @@ function ScenarioCard({
               Clinches {targetText(t.target)} with
             </p>
             {t.conditions.length > 0 && (
-              <ul className="list-disc space-y-0.5 pl-5 text-body-sm text-text-secondary">
-                {t.conditions.map((c, i) => (
-                  <li key={i}>{conditionText(c, team.franchiseId, nameOf)}</li>
-                ))}
-              </ul>
+              <PathList lines={scenarioPaths(t.conditions, team.franchiseId, nameOf)} />
             )}
             {t.pointsInPlay && (
               <p className="text-caption text-text-tertiary">
@@ -117,12 +131,8 @@ function ScenarioCard({
 
       {scenario.eliminatedIf.length > 0 && (
         <div className="space-y-1">
-          <p className="text-body-sm font-semibold text-text-primary">Eliminated if</p>
-          <ul className="list-disc space-y-0.5 pl-5 text-body-sm text-text-secondary">
-            {scenario.eliminatedIf.map((c, i) => (
-              <li key={i}>{conditionText(c, team.franchiseId, nameOf)}</li>
-            ))}
-          </ul>
+          <p className="text-body-sm font-semibold text-text-primary">Eliminated with</p>
+          <PathList lines={scenarioPaths(scenario.eliminatedIf, team.franchiseId, nameOf)} />
         </div>
       )}
 
