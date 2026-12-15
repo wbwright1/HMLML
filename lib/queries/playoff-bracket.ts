@@ -38,6 +38,8 @@ export interface BracketTeam {
   points: number | null;
   /** True when this team moved on. In the Toilet Bowl that means it lost. */
   advanced: boolean;
+  /** Playoff seed, when the caller attaches one (see withBracketSeeds). */
+  seed?: number | null;
 }
 
 export interface BracketMatchView {
@@ -381,3 +383,22 @@ export const getToiletBowlChampionsByFranchise = cache(
     }
   },
 );
+
+/**
+ * Stamps playoff seeds onto a bracket's winners side so the bracket cells can
+ * show them. Seeds come from the caller (the league's own tiebreak chain);
+ * the stored bracket does not carry them.
+ */
+export function withBracketSeeds(
+  bracket: SeasonBracket,
+  seedOfRoster: (rosterId: number) => number | null,
+): SeasonBracket {
+  const stamp = (t: BracketTeam | null) => (t ? { ...t, seed: seedOfRoster(t.rosterId) } : t);
+  return {
+    ...bracket,
+    winners: bracket.winners.map((r) => ({
+      ...r,
+      matches: r.matches.map((m) => ({ ...m, team1: stamp(m.team1), team2: stamp(m.team2) })),
+    })),
+  };
+}

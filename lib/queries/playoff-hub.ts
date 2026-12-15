@@ -9,11 +9,12 @@
 
 import { and, eq, gte, inArray, lte, ne } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { playerWeekPoints, players, rosterPlayers } from "@/lib/db/schema";
+import { nflGames, playerWeekPoints, players, rosterPlayers } from "@/lib/db/schema";
 import { getSeasonStandings } from "@/lib/queries/seasons";
 import { getPlayoffProjection } from "@/lib/queries/divisions";
 import {
   getSeasonBracket,
+  withBracketSeeds,
   type BracketMatchView,
   type BracketTeam,
   type SeasonBracket,
@@ -39,10 +40,16 @@ export interface HotPlayer {
   name: string;
   position: string | null;
   nflTeam: string | null;
-  /** Average over the weeks in the window the player scored in. */
+  /** Points per game over the window's played weeks (byes excluded). */
   average: number;
-  /** Oldest first, e.g. [{ week: 12, points: 21.4 }, ...]. */
-  weeks: { week: number; points: number }[];
+  /** Games the average is over. */
+  games: number;
+  /**
+   * Every week of the window, oldest first. `bye` is true when the player's
+   * NFL team had no game; points are null then. A week the player was not on
+   * this roster is left out.
+   */
+  weeks: { week: number; points: number | null; bye: boolean }[];
 }
 
 export interface HubTeam {
@@ -107,6 +114,7 @@ function recordOf(s: { wins: number | null; losses: number | null; ties: number 
  */
 export async function getHotPlayers(
   seasonId: number,
+  seasonYear: number,
   rosterIds: number[],
   throughWeek: number,
 ): Promise<Map<number, HotPlayer[]>> {
@@ -114,6 +122,31 @@ export async function getHotPlayers(
   if (rosterIds.length === 0 || throughWeek < 1) return out;
   const fromWeek = Math.max(1, throughWeek - HOT_WINDOW_WEEKS + 1);
   const ids = rosterIds.map(String);
+
+  // Which NFL teams played each week of the window: a team with no game that
+  // week was on bye, so its players' 0.0 is a bye, not a dud.
+  const games = await db
+    .select({ week: nflGames.week, home: nflGames.homeTeam, away: nflGames.awayTeam })
+    .from(nflGames)
+    .where(
+      and(
+        eq(nflGames.seasonYear, seasonYear),
+        gte(nflGames.week, fromWeek),
+        lte(nflGames.week, throughWeek),
+      ),
+    );
+  const playedByWeek = new Map<number, Set<string>>();
+  for (const g of games) {
+    const set = playedByWeek.get(g.week) ?? new Set<string>();
+    set.add(g.home);
+    set.add(g.away);
+    playedByWeek.set(g.week, set);
+  }
+  // Without a synced schedule for a week we cannot call a bye; treat it as played.
+  const onBye = (week: number, team: string | null) => {
+    const set = playedByWeek.get(week);
+    return team != null && set != null && set.size > 0 && !set.has(team);
+  };
 
   const rows = await db
     .select({
@@ -159,27 +192,36 @@ export async function getHotPlayers(
         position: r.position,
         nflTeam: r.nflTeam,
         average: 0,
+        games: 0,
         weeks: [],
       };
       byRosterPlayer.set(key, p);
     }
-    p.weeks.push({ week: r.week, points: r.points });
+    const bye = onBye(r.week, r.nflTeam);
+    p.weeks.push({ week: r.week, points: bye ? null : r.points, bye });
   }
 
   for (const p of byRosterPlayer.values()) {
     p.weeks.sort((a, b) => a.week - b.week);
-    // A zero week is usually a bye or an inactive; averaging over it would
-    // punish the player for the NFL schedule.
-    const scored = p.weeks.filter((w) => w.points > 0);
-    if (scored.length < 2) continue;
-    p.average = scored.reduce((sum, w) => sum + w.points, 0) / scored.length;
+    // Byes are left out of the average; a zero in a week his team played
+    // (inactive, hurt, or just bad) counts.
+    const played = p.weeks.filter((w) => !w.bye);
+    if (played.length === 0) continue;
+    p.games = played.length;
+    p.average = played.reduce((sum, w) => sum + (w.points ?? 0), 0) / played.length;
     const { rosterId, ...player } = p;
     const list = out.get(rosterId) ?? [];
     list.push(player);
     out.set(rosterId, list);
   }
   for (const [rosterId, list] of out) {
-    list.sort((a, b) => b.average - a.average || a.playerId.localeCompare(b.playerId));
+    // One big game is not form: two or more games played rank first.
+    list.sort(
+      (a, b) =>
+        Number(b.games >= 2) - Number(a.games >= 2) ||
+        b.average - a.average ||
+        a.playerId.localeCompare(b.playerId),
+    );
     out.set(rosterId, list.slice(0, HOT_PLAYERS_PER_TEAM));
   }
   return out;
@@ -270,7 +312,7 @@ export async function getPlayoffHubData(
     m.team2.rosterId,
   ]);
   const [hot, h2hs] = await Promise.all([
-    getHotPlayers(seasonId, playingRosters, week - 1),
+    getHotPlayers(seasonId, seasonYear, playingRosters, week - 1),
     Promise.all(
       [...winnersNow, ...losersNow].map((m) =>
         getHeadToHead(m.team1.franchiseId, m.team2.franchiseId).catch((e) => {
@@ -378,6 +420,9 @@ export async function getPlayoffHubData(
     toiletBowlGames,
     byes,
     draft,
-    bracket,
+    bracket: withBracketSeeds(bracket, (r) => {
+      const fid = rosterToFranchise.get(r);
+      return (fid && seedByFranchise.get(fid)) || null;
+    }),
   };
 }

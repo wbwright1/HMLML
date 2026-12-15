@@ -452,17 +452,40 @@ function HotPlayerList({ team, compact }: { team: HubTeam; compact: boolean }) {
             />
             <span className="min-w-0 flex-1">
               <span className="block truncate text-body-sm font-semibold text-text-primary">
-                {p.name}
+                {p.name}{" "}
+                <span className="font-normal text-text-tertiary">{p.position ?? "?"}</span>
               </span>
-              <span className="block truncate text-caption text-text-tertiary">
-                {p.position ?? "?"} &middot;{" "}
-                <span className="font-mono tabular-nums">
-                  {p.weeks.map((w) => w.points.toFixed(1)).join(" · ")}
-                </span>
+              <span className="mt-0.5 flex flex-wrap gap-x-3 text-caption" data-testid="hot-weeks">
+                {p.weeks.map((w) => (
+                  <span key={w.week} className="whitespace-nowrap">
+                    <span className="text-text-tertiary">
+                      Wk <span className="font-mono tabular-nums">{w.week}</span>
+                    </span>{" "}
+                    {w.bye ? (
+                      <span className="font-semibold text-text-tertiary">Bye</span>
+                    ) : (
+                      <span className="font-mono tabular-nums text-text-secondary">
+                        {(w.points ?? 0).toFixed(1)}
+                      </span>
+                    )}
+                  </span>
+                ))}
               </span>
             </span>
-            <span className="shrink-0 text-stat tabular-nums text-body text-text-primary">
-              {p.average.toFixed(1)}
+            <span className="shrink-0 text-right">
+              <span className="block text-stat tabular-nums text-body text-text-primary">
+                {p.average.toFixed(1)}
+              </span>
+              <span className="block text-caption text-text-tertiary">
+                {p.games === p.weeks.length ? (
+                  "per game"
+                ) : (
+                  <>
+                    in <span className="font-mono tabular-nums">{p.games}</span>{" "}
+                    {p.games === 1 ? "game" : "games"}
+                  </>
+                )}
+              </span>
             </span>
           </PlayerLink>
         </li>

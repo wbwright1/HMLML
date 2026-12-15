@@ -592,7 +592,7 @@ export const PLAYOFF_HUB_COPY = Object.freeze({
   toiletBowlDek: 'Losing advances you here. Nobody wants to be the last one standing.',
   onBye: 'On bye',
   playersToWatch: 'Players to watch',
-  hotWindow: (weeks: number) => `Avg, last ${weeks} wks`,
+  hotWindow: (weeks: number) => `Last ${weeks} weeks, points per game (byes left out)`,
   draftOrder: (year: number) => `${year} rookie draft order`,
   draftLockedHead: 'Locked: Toilet Bowl teams, lowest Max PF picks first',
   draftProjectedHead: 'Set by the playoffs: projected if the higher seed wins every game',

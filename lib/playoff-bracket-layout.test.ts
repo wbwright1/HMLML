@@ -356,3 +356,32 @@ describe("buildBracketStage: robustness", () => {
     expect(stage.champion?.rosterId).toBe(1);
   });
 });
+
+describe("buildBracketStage - undecided round 1 with byes (2026 shape)", () => {
+  // Round-2 slots opposite the byes have no team and no stored feeder.
+  const rounds = makeRounds(
+    [
+      { m: 1, round: 1, t1: team(12, false, null), t2: team(9, false, null) },
+      { m: 2, round: 1, t1: team(10, false, null), t2: team(1, false, null) },
+      { m: 3, round: 2, t1: team(4, false, null) },
+      { m: 4, round: 2, t1: team(11, false, null) },
+      { m: 5, round: 2, placement: 5 },
+      { m: 6, round: 3, placement: 1, from1: 3, from2: 4 },
+      { m: 7, round: 3, placement: 3, from1: 3, from2: 4 },
+    ],
+    "winners",
+  );
+  const stage = buildBracketStage(rounds);
+
+  it("puts each Wild Card game in the slot opposite a bye, not below the tree", () => {
+    const m1 = stage.cells.find((c) => c.match?.matchNumber === 1)!;
+    const m2 = stage.cells.find((c) => c.match?.matchNumber === 2)!;
+    const m3 = stage.cells.find((c) => c.match?.matchNumber === 3)!;
+    const m4 = stage.cells.find((c) => c.match?.matchNumber === 4)!;
+    expect(stage.cells.filter((c) => c.kind === "tbd")).toHaveLength(0);
+    expect(stage.slotCount).toBe(4);
+    // Match 1 feeds the 1 seed's semifinal, match 2 the 2 seed's.
+    expect(m3.topUnits).toBe((0 + m1.topUnits) / 2);
+    expect(m4.topUnits).toBe((2 + m2.topUnits) / 2);
+  });
+});

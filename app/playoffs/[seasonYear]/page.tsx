@@ -10,11 +10,14 @@ import { SuperlativeBadge } from "@/components/superlative-badge";
 import { ScrollReveal } from "@/components/scroll-reveal";
 import { EmptyState } from "@/components/empty-state";
 import { PlayoffBracketStage } from "@/components/playoff-bracket-stage";
-import { getSeasonByYearSimple } from "@/lib/queries/matchups";
+import { getLatestSeason, getSeasonByYearSimple } from "@/lib/queries/matchups";
+import { getPlayoffProjection } from "@/lib/queries/divisions";
+import { getSeasonStandings } from "@/lib/queries/seasons";
 import {
   getSeasonBracket,
   getSeasonChampion,
   getToiletBowlChampion,
+  withBracketSeeds,
   type ToiletBowlChampion,
 } from "@/lib/queries/playoff-bracket";
 import { SNARKY_LABELS } from "@/lib/content";
@@ -60,11 +63,34 @@ export default async function PlayoffBracketPage({
   }
   if (!season) notFound();
 
-  const [bracket, toiletBowlChampion, champion] = await Promise.all([
+  const [storedBracket, toiletBowlChampion, champion, latest] = await Promise.all([
     getSeasonBracket(season.id, season.playoffWeekStart, season.totalRosters),
     getToiletBowlChampion(season.id),
     getSeasonChampion(season.id),
+    getLatestSeason(),
   ]);
+
+  // Seeds on the current season's bracket, from the league's own tiebreak
+  // chain. Older seasons were seeded under other rules, so they show none.
+  let bracket = storedBracket;
+  if (latest?.id === season.id && storedBracket.winners.length > 0) {
+    try {
+      const [projection, standings] = await Promise.all([
+        getPlayoffProjection(season.id),
+        getSeasonStandings(season.id),
+      ]);
+      const seedByFranchise = new Map(
+        projection.field.filter((t) => t.seed != null).map((t) => [t.franchiseId, t.seed as number]),
+      );
+      const franchiseByRoster = new Map(standings.map((st) => [Number(st.rosterId), st.franchiseId]));
+      bracket = withBracketSeeds(storedBracket, (r) => {
+        const fid = franchiseByRoster.get(r);
+        return (fid && seedByFranchise.get(fid)) || null;
+      });
+    } catch (e) {
+      rethrowUnlessTolerable(e);
+    }
+  }
 
   const hasBracket = bracket.winners.length > 0 || bracket.losers.length > 0;
 
