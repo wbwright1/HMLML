@@ -32,7 +32,7 @@ import {
 /** Weeks of form the "players to watch" read covers. */
 export const HOT_WINDOW_WEEKS = 3;
 /** Players shown per team. */
-export const HOT_PLAYERS_PER_TEAM = 2;
+export const HOT_PLAYERS_PER_TEAM = 3;
 
 export interface HotPlayer {
   playerId: string;

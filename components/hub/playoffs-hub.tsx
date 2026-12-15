@@ -305,9 +305,10 @@ function PlayoffGameCard({ game, live }: { game: HubGame; live: boolean }) {
         teamB.abbreviation ?? teamAcronym(teamB.name),
       )
     : "First-ever meeting";
-  const title =
-    game.placementLabel ??
-    (teamA.seed != null && teamB.seed != null ? `No. ${teamA.seed} vs No. ${teamB.seed}` : game.label);
+  // The round is the page title; each card names its own matchup, always in
+  // the same form (a placement game keeps its name, e.g. "Championship").
+  const seedTag = (t: HubTeam) => (t.seed != null ? `No. ${t.seed}` : "Unseeded");
+  const title = game.placementLabel ?? `${seedTag(teamA)} vs ${seedTag(teamB)}`;
   return (
     <article
       data-testid="playoff-game"
