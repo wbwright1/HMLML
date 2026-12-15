@@ -57,6 +57,16 @@ function formatScore(team: BracketTeam, decided: boolean): string {
   return DASH;
 }
 
+function SeedTag({ team }: { team: BracketTeam }) {
+  if (team.seed == null) return null;
+  return (
+    <span className="w-4 shrink-0 text-center font-mono text-caption tabular-nums text-text-tertiary">
+      <span className="sr-only">Seed </span>
+      {team.seed}
+    </span>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Team row
 // ---------------------------------------------------------------------------
@@ -86,6 +96,7 @@ function TeamRow({
       data-tone={advanced && isToiletBowl ? "sank" : undefined}
       className="bracket-row"
     >
+      <SeedTag team={team} />
       <BracketCrest team={team} />
       {isLinked(match) ? (
         <span className="bracket-name">{team.franchiseName}</span>
@@ -122,9 +133,11 @@ function TeamRow({
 function PendingRow({
   fromMatch,
   bracketType,
+  placement = null,
 }: {
   fromMatch: number | null;
   bracketType: BracketType;
+  placement?: number | null;
 }) {
   return (
     <div
@@ -134,7 +147,7 @@ function PendingRow({
     >
       <span className="bracket-crest-slot" aria-hidden="true" />
       <span className="bracket-sub">
-        {fromMatch != null ? getFeederLabel(bracketType, fromMatch) : "TBD"}
+        {fromMatch != null ? getFeederLabel(bracketType, fromMatch, placement) : "TBD"}
       </span>
       <span className="bracket-score font-mono">{DASH}</span>
     </div>
@@ -178,6 +191,7 @@ export function BracketCell({
       {cell.kind === "bye" && cell.byeTeam ? (
         <>
           <div className="bracket-row">
+            <SeedTag team={cell.byeTeam} />
             <BracketCrest team={cell.byeTeam} />
             <TeamLink
               slug={cell.byeTeam.franchiseSlug}
@@ -264,17 +278,29 @@ function MatchRows({
   match: BracketMatchView;
   bracketType: BracketType;
 }) {
+  // With seeds attached, the better seed reads first ("3 vs 6", not "6 vs 3").
+  const flip =
+    match.team1?.seed != null && match.team2?.seed != null && match.team2.seed < match.team1.seed;
+  if (flip) {
+    match = {
+      ...match,
+      team1: match.team2,
+      team2: match.team1,
+      team1FromMatch: match.team2FromMatch,
+      team2FromMatch: match.team1FromMatch,
+    };
+  }
   return (
     <>
       {match.team1 ? (
         <TeamRow team={match.team1} match={match} bracketType={bracketType} />
       ) : (
-        <PendingRow fromMatch={match.team1FromMatch} bracketType={bracketType} />
+        <PendingRow fromMatch={match.team1FromMatch} bracketType={bracketType} placement={match.placement} />
       )}
       {match.team2 ? (
         <TeamRow team={match.team2} match={match} bracketType={bracketType} />
       ) : (
-        <PendingRow fromMatch={match.team2FromMatch} bracketType={bracketType} />
+        <PendingRow fromMatch={match.team2FromMatch} bracketType={bracketType} placement={match.placement} />
       )}
     </>
   );

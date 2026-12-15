@@ -50,6 +50,7 @@ import { generateOrRepriceBookProps } from "@/lib/sync/book-props";
 import { bookWeekFor } from "@/lib/queries/book";
 import { isNflSeasonUnderway } from "@/lib/season-segment";
 import { maxPointsForOf } from "@/lib/sync/max-points-for";
+import { syncPlayoffBracket } from "@/lib/sync/daily";
 
 // Shape of the per-season settings blob stored in seasons.settings_json.
 interface SeasonSettingsJson {
@@ -1463,7 +1464,11 @@ export async function runHourlySync(): Promise<HourlySyncSummary> {
 
   // Look up the season in our database
   const [seasonRow] = await db
-    .select({ id: seasons.id, leagueId: seasons.leagueId })
+    .select({
+      id: seasons.id,
+      leagueId: seasons.leagueId,
+      playoffWeekStart: seasons.playoffWeekStart,
+    })
     .from(seasons)
     .where(eq(seasons.seasonYear, seasonYear));
 
@@ -1536,6 +1541,13 @@ export async function runHourlySync(): Promise<HourlySyncSummary> {
   const priorNflWeek =
     isNflSeasonUnderway(nflSeasonType) && currentWeek > 1 ? currentWeek - 1 : null;
 
+  // During the fantasy playoffs the bracket is the hub's lead module, so it
+  // refreshes hourly (two Sleeper calls) instead of waiting for the daily run.
+  const inFantasyPlayoffs =
+    isNflSeasonUnderway(nflSeasonType) &&
+    seasonRow.playoffWeekStart != null &&
+    leagueWeek >= seasonRow.playoffWeekStart;
+
   const results = await Promise.allSettled([
     // Sleeper's transactions endpoint is indexed by fantasy ROUND, the same
     // axis as the fantasy week, so it takes leagueWeek too. With the raw state
@@ -1554,6 +1566,7 @@ export async function runHourlySync(): Promise<HourlySyncSummary> {
     ...(priorNflWeek != null
       ? [syncPlayerWeekStats(seasonId, seasonYear, priorNflWeek)]
       : []),
+    ...(inFantasyPlayoffs ? [syncPlayoffBracket(leagueId, "hourly")] : []),
   ]);
 
   const dataTypes = [
@@ -1564,6 +1577,7 @@ export async function runHourlySync(): Promise<HourlySyncSummary> {
     "player_week_stats",
     ...(priorWeek != null ? ["player_week_points"] : []),
     ...(priorNflWeek != null ? ["player_week_stats"] : []),
+    ...(inFantasyPlayoffs ? ["playoffs"] : []),
   ];
   const stepResults: SyncStepResult[] = results.map((r, i) => {
     if (r.status === "fulfilled") {

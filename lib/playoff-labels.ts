@@ -48,7 +48,17 @@ export function getBracketShortEliminationLabel(type: BracketType): string {
  * the team that arrives is the one that LOST, so "Winner of..." would be
  * exactly backwards.
  */
-export function getFeederLabel(type: BracketType, matchNumber: number): string {
+export function getFeederLabel(
+  type: BracketType,
+  matchNumber: number,
+  placement: number | null = null,
+): string {
+  // A placement game below the final (3rd place, 5th place) is fed by the
+  // teams that did NOT move on: the losers up top, and in the inverted Toilet
+  // Bowl the teams that won and escaped.
+  if (placement != null && placement !== 1) {
+    return `${type === "losers" ? "Winner" : "Loser"} of Match ${matchNumber}`;
+  }
   const verb = type === "losers" ? "Sinker" : "Winner";
   return `${verb} of Match ${matchNumber}`;
 }

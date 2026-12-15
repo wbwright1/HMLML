@@ -261,6 +261,42 @@ export function buildBracketStage(rounds: BracketRound[]): BracketStage {
     return best;
   }
 
+  // Matches some later slot names as its feeder, or whose advancing team
+  // already sits in a later round. Neither can be an implicit feeder.
+  const referenced = new Set(
+    allMatches.flatMap((m) => [m.team1FromMatch, m.team2FromMatch]).filter((n): n is number => n != null),
+  );
+  const placedLater = (candidate: BracketMatchView) => {
+    const adv = getAdvancingTeam(candidate)?.rosterId;
+    return (
+      adv != null &&
+      allMatches.some(
+        (m) => m.round > candidate.round && (m.team1?.rosterId === adv || m.team2?.rosterId === adv),
+      )
+    );
+  };
+
+  /**
+   * An empty slot with no stored feeder. Sleeper leaves `t2_from` off the
+   * semifinal slots of a 6-team bracket with byes (and the commish's manual
+   * re-seed keeps it that way), so without this the Wild Card games were
+   * orphaned below the tree and the bye slots read "TBD". The previous round's
+   * unclaimed games fill the open slots in match order: Sleeper's fixed
+   * bracket sends match 1 to the 1 seed's slot and match 2 to the 2 seed's.
+   */
+  function implicitFeeder(round: number): BracketMatchView | undefined {
+    return allMatches
+      .filter(
+        (m) =>
+          m.round === round - 1 &&
+          !visited.has(m.matchNumber) &&
+          !placementNumbers.has(m.matchNumber) &&
+          !referenced.has(m.matchNumber) &&
+          !placedLater(m),
+      )
+      .sort((a, b) => a.matchNumber - b.matchNumber)[0];
+  }
+
   /** Places a match and everything feeding it; returns its row units. */
   function place(match: BracketMatchView): number {
     visited.add(match.matchNumber);
@@ -292,6 +328,10 @@ export function buildBracketStage(rounds: BracketRound[]): BracketStage {
       { team: match.team2, fromMatch: match.team2FromMatch, side: 2 },
     ];
 
+    // Feeders inferred for empty slots, so the cell can say "Winner of
+    // Match 1" instead of a bare "TBD".
+    const inferredFrom: { 1: number | null; 2: number | null } = { 1: null, 2: null };
+
     for (const { team, fromMatch, side } of sides) {
       const explicitFeeder =
         fromMatch != null && !visited.has(fromMatch)
@@ -302,9 +342,12 @@ export function buildBracketStage(rounds: BracketRound[]): BracketStage {
           ? explicitFeeder
           : team
             ? findFeeder(team.rosterId, match.round)
-            : undefined;
+            : fromMatch == null
+              ? implicitFeeder(match.round)
+              : undefined;
 
       if (feeder) {
+        if (!team && fromMatch == null) inferredFrom[side] = feeder.matchNumber;
         const units = place(feeder);
         childUnits.push(units);
         edges.push({
@@ -346,12 +389,20 @@ export function buildBracketStage(rounds: BracketRound[]): BracketStage {
         ? childUnits.reduce((sum, u) => sum + u, 0) / childUnits.length
         : nextSlot++;
 
+    const shown =
+      inferredFrom[1] != null || inferredFrom[2] != null
+        ? {
+            ...match,
+            team1FromMatch: match.team1FromMatch ?? inferredFrom[1],
+            team2FromMatch: match.team2FromMatch ?? inferredFrom[2],
+          }
+        : match;
     cells.push({
       key: `${prefix}-m${match.matchNumber}`,
       kind: "match",
       column,
       topUnits: units,
-      match,
+      match: shown,
       byeTeam: null,
       fromMatch: null,
       isFinal: match === finalMatch,
@@ -409,7 +460,7 @@ export function buildBracketStage(rounds: BracketRound[]): BracketStage {
 
   // Final -> champion capsule.
   const finalCell = finalMatch
-    ? cells.find((c) => c.match === finalMatch)
+    ? cells.find((c) => c.match?.matchNumber === finalMatch.matchNumber)
     : undefined;
   const hasCapsule = Boolean(finalMatch?.decided && champion && finalCell);
 
