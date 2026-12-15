@@ -39,11 +39,14 @@ export function WeekRecapSection({
   recap,
   superlatives,
   benchLeader,
+  showFinalScores = true,
 }: {
   seasonYear: number;
   recap: WeekRecap;
   superlatives: WeeklySuperlatives | null;
   benchLeader: WeekBenchLeader | null;
+  /** The playoffs hub shows scores in its brackets instead. */
+  showFinalScores?: boolean;
 }) {
   const week = recap.week;
   const teamBySlug = new Map<string, RecapTeam>();
@@ -101,7 +104,7 @@ export function WeekRecapSection({
         </HubSection>
       )}
 
-      {recap.results.length > 0 && (
+      {showFinalScores && recap.results.length > 0 && (
         <HubSection kicker={HUB_LABELS.finalScores} id="final-scores">
           <LinkRows>
             {recap.results.map((r) => (

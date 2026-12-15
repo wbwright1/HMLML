@@ -182,3 +182,266 @@ export function playoffDraftOrder(
     return { ...slot, status: isLocked ? "locked" : "projected" };
   });
 }
+
+// ---------------------------------------------------------------------------
+// Matchup storylines (title + why + stakes)
+// ---------------------------------------------------------------------------
+
+export interface StoryTeam {
+  franchiseId: string;
+  name: string;
+  seed: number | null;
+  divisionName: string | null;
+}
+
+/** A past bracket meeting of the two teams (from stored brackets, never matchup ids). */
+export interface PastMeeting {
+  seasonYear: number;
+  bracketType: "winners" | "losers";
+  /** The team that won the GAME (the higher scorer), not Sleeper's `w`. */
+  winnerId: string;
+}
+
+export interface StoryFacts {
+  bracketType: "winners" | "losers";
+  /** Placement game number (1 = final), or null for an advancement game. */
+  placement: number | null;
+  /** True when the next round of this bracket is its final. */
+  nextIsFinal: boolean;
+  a: StoryTeam;
+  b: StoryTeam;
+  namedRivalry: { name: string; tagline: string | null } | null;
+  /** This regular season's meetings, from A's side. */
+  seasonSeries: { aWins: number; bWins: number };
+  allTime: { wins: number; losses: number; ties: number };
+  /** Most recent past bracket meeting, if any. */
+  lastBracketMeeting: PastMeeting | null;
+  /** Title years per franchise, from stored brackets. */
+  titles: Map<string, number[]>;
+  /** Runner-up years per franchise, from stored brackets. */
+  runnerUps: Map<string, number[]>;
+  /** Franchises that reached the winners bracket in a past season. */
+  pastPlayoffTeams: Set<string>;
+  /** Earliest season with a stored bracket (how far back "first" reaches). */
+  firstBracketYear: number;
+  seasonYear: number;
+  /** Who the winner (or, in the Toilet Bowl, the loser) meets next, if known. */
+  nextOpponent: string | null;
+  bowlName: string | null;
+}
+
+export interface Storyline {
+  /** The rung that produced the title, for tests and data attributes. */
+  key: string;
+  title: string;
+  /** One plain sentence on why the title is true. */
+  why: string | null;
+  /** Seeds and what is on the line, e.g. "No. 4 vs No. 5 · Winner gets McCarthyism". */
+  meta: string;
+}
+
+function stakes(f: StoryFacts): string {
+  const bowl = f.bowlName ?? "the title";
+  if (f.bracketType === "winners") {
+    if (f.placement === 1) return `For ${bowl}`;
+    if (f.placement != null) return `For ${f.placement}${f.placement === 3 ? "rd" : "th"} place`;
+    if (f.nextIsFinal) return `Winner plays for ${bowl}`;
+    return f.nextOpponent ? `Winner gets ${f.nextOpponent}` : "Winner reaches the semifinals";
+  }
+  if (f.placement === 1) return "Loser finishes dead last";
+  if (f.placement != null) return "A placement game";
+  if (f.nextIsFinal) return "Loser goes to the Toilet Bowl Final";
+  return f.nextOpponent ? `Loser gets ${f.nextOpponent}` : "Loser sinks a round";
+}
+
+type Rung = { key: string; title: string; why: string | null } | null;
+
+function candidates(f: StoryFacts): Rung[] {
+  const { a, b } = f;
+  const both = [a, b];
+  const nameOf = (id: string) => (id === a.franchiseId ? a.name : b.name);
+  const lastYear = f.seasonYear - 1;
+
+  const rivalry: Rung = f.namedRivalry
+    ? { key: "rivalry", title: f.namedRivalry.name, why: f.namedRivalry.tagline }
+    : null;
+  const m = f.lastBracketMeeting;
+  const payback: Rung = m
+    ? {
+        key: "payback",
+        title: `Payback for ${m.seasonYear}`,
+        why: `${nameOf(m.winnerId)} won their ${m.seasonYear} ${
+          m.bracketType === "winners" ? "playoff" : "Toilet Bowl"
+        } meeting`,
+      }
+    : null;
+  const s = f.seasonSeries;
+  const rubber: Rung =
+    s.aWins === 1 && s.bWins === 1
+      ? { key: "rubber", title: "The Rubber Match", why: "They split the season series 1-1" }
+      : null;
+  const debutTeam = both.find((t) => !f.pastPlayoffTeams.has(t.franchiseId));
+  const debut: Rung =
+    f.bracketType === "winners" && debutTeam
+      ? {
+          key: "debut",
+          title: "First Time Under the Lights",
+          why: `${debutTeam.name}'s first playoff trip in league records (back to ${f.firstBracketYear})`,
+        }
+      : null;
+  const ru = both.find((t) => (f.runnerUps.get(t.franchiseId) ?? []).includes(lastYear));
+  const runnerUp: Rung =
+    f.bracketType === "losers" && ru
+      ? { key: "runner-up", title: "Runner-Up to Rock Bottom", why: `${ru.name} played in last year's final` }
+      : null;
+  const champ = both.find((t) => (f.titles.get(t.franchiseId) ?? []).length > 0);
+  const royalty: Rung =
+    f.bracketType === "losers" && champ
+      ? {
+          key: "royalty",
+          title: "Fallen Royalty",
+          why: ((years) =>
+            `${champ.name} won the ${years.join(" and ")} title${years.length > 1 ? "s" : ""}`)(
+            f.titles.get(champ.franchiseId) ?? [],
+          ),
+        }
+      : null;
+  const t = f.allTime;
+  const tiebreaker: Rung =
+    t.wins + t.losses > 0 && t.wins === t.losses
+      ? { key: "tiebreaker", title: "The Tiebreaker", why: `All-time series tied ${t.wins}-${t.losses}` }
+      : null;
+  const division: Rung =
+    a.divisionName && a.divisionName === b.divisionName
+      ? { key: "division", title: `${a.divisionName} Rematch`, why: `Both from ${a.divisionName}` }
+      : null;
+
+  return f.bracketType === "winners"
+    ? [rivalry, payback, rubber, debut, tiebreaker, division]
+    : [rivalry, runnerUp, royalty, payback, rubber, tiebreaker, division];
+}
+
+/**
+ * Titles every card on the hub from the league's records, one rung at a time,
+ * so each is always true and needs no weekly writing. Built as a batch: a
+ * later card skips a title an earlier card already took. Falls back to the
+ * seeds (or the round) when no rung applies.
+ */
+export function buildStorylines(games: StoryFacts[]): Storyline[] {
+  const used = new Set<string>();
+  return games.map((f) => {
+    const seeds =
+      f.a.seed != null && f.b.seed != null ? `No. ${f.a.seed} vs No. ${f.b.seed}` : null;
+    const meta = [f.bracketType === "winners" ? seeds : null, stakes(f)].filter(Boolean).join(" · ");
+    const pick = candidates(f).find((r): r is NonNullable<Rung> => r != null && !used.has(r.title));
+    if (pick) {
+      used.add(pick.title);
+      return { key: pick.key, title: pick.title, why: pick.why, meta };
+    }
+    const fallback = seeds ?? `${f.a.name} vs ${f.b.name}`;
+    return { key: "fallback", title: fallback, why: null, meta };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Week selection: which bracket games are this week's, and what comes next
+// ---------------------------------------------------------------------------
+
+export interface LiteTeam {
+  rosterId: number;
+  advanced: boolean;
+  points: number | null;
+}
+
+export interface LiteMatch {
+  round: number;
+  matchNumber: number;
+  placement: number | null;
+  week: number | null;
+  team1: LiteTeam | null;
+  team2: LiteTeam | null;
+}
+
+type Filled<M extends LiteMatch> = M & { team1: NonNullable<M["team1"]>; team2: NonNullable<M["team2"]> };
+
+/**
+ * This week's games on one side of the bracket, both teams known. Up top the
+ * 5th place game is left off (it decides nothing the hub leads with); in the
+ * Toilet Bowl only advancement games and the final count, since the lower
+ * placement games are teams that already escaped.
+ */
+export function gamesThisWeek<M extends LiteMatch>(
+  matches: M[],
+  week: number,
+  type: "winners" | "losers",
+): Filled<M>[] {
+  return matches
+    .filter((m): m is Filled<M> => m.week === week && m.team1 != null && m.team2 != null)
+    .filter((m) =>
+      type === "winners"
+        ? m.placement == null || m.placement <= 3
+        : m.placement == null || m.placement === 1,
+    )
+    .sort((a, b) => (a.placement ?? 0) - (b.placement ?? 0) || a.matchNumber - b.matchNumber);
+}
+
+/**
+ * Where an advancement game leads. `nextIsFinal` when the next round holds
+ * only the final; otherwise the roster already waiting in the next game this
+ * one feeds (a bye team), matched in match order the way the bracket stage
+ * links them.
+ */
+export function nextStep(
+  matches: LiteMatch[],
+  m: LiteMatch,
+): { nextIsFinal: boolean; nextOpponentRosterId: number | null } {
+  if (m.placement != null) return { nextIsFinal: false, nextOpponentRosterId: null };
+  const advancement = (round: number) =>
+    matches
+      .filter((x) => x.round === round && x.placement == null)
+      .sort((a, b) => a.matchNumber - b.matchNumber);
+  const next = advancement(m.round + 1);
+  if (next.length === 0) {
+    const hasFinal = matches.some((x) => x.round === m.round + 1 && x.placement === 1);
+    return { nextIsFinal: hasFinal, nextOpponentRosterId: null };
+  }
+  const index = advancement(m.round).findIndex((x) => x.matchNumber === m.matchNumber);
+  const dest = next[index];
+  if (!dest) return { nextIsFinal: false, nextOpponentRosterId: null };
+  const mine = new Set([m.team1?.rosterId, m.team2?.rosterId]);
+  const waiting = [dest.team1, dest.team2].filter((t): t is LiteTeam => t != null && !mine.has(t.rosterId));
+  return { nextIsFinal: false, nextOpponentRosterId: waiting.length === 1 ? waiting[0].rosterId : null };
+}
+
+export interface WeekResult {
+  winnerRosterId: number;
+  loserRosterId: number;
+  winnerScore: number;
+  loserScore: number;
+  margin: number;
+}
+
+/**
+ * A finished week's bracket games as plain results, the higher score winning
+ * the GAME (in the Toilet Bowl that is the team that escaped). The playoff
+ * wrap reads these for its Mercy rule and Photo finish, because the matchups
+ * table pairs playoff weeks by Sleeper's schedule, not the bracket.
+ */
+export function bracketResults(matches: LiteMatch[], week: number): WeekResult[] {
+  const out: WeekResult[] = [];
+  for (const m of matches) {
+    if (m.week !== week || !m.team1 || !m.team2) continue;
+    const p1 = m.team1.points;
+    const p2 = m.team2.points;
+    if (p1 == null || p2 == null || p1 + p2 <= 0 || p1 === p2) continue;
+    const [w, l] = p1 > p2 ? [m.team1, m.team2] : [m.team2, m.team1];
+    out.push({
+      winnerRosterId: w.rosterId,
+      loserRosterId: l.rosterId,
+      winnerScore: w.points as number,
+      loserScore: l.points as number,
+      margin: Math.round(((w.points as number) - (l.points as number)) * 10) / 10,
+    });
+  }
+  return out;
+}

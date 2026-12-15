@@ -14,7 +14,11 @@ import { HubSection } from "@/components/hub/rail-card";
 import { MonoNums } from "@/components/hub/mono-nums";
 import { WeekRecapSection } from "@/components/hub/week-recap-section";
 import { getRecentSmackPosts, anySmackPostsExist } from "@/lib/queries/smack";
-import { getWeeklySuperlatives } from "@/lib/queries/superlatives";
+import {
+  getWeeklySuperlatives,
+  type MatchupResult,
+  type WeeklySuperlatives,
+} from "@/lib/queries/superlatives";
 import { getWeekBenchLeader } from "@/lib/queries/lineup-efficiency";
 import { getWeekRecap, type WeekRecap } from "@/lib/queries/week-recap";
 import { isRecapWindowOpen } from "@/lib/hub/week-recap";
@@ -34,11 +38,13 @@ import { getHubEditorial, HUB_LABELS, PLAYOFF_HUB_COPY } from "@/lib/content";
 import { rethrowUnlessTolerable } from "@/lib/db-guard";
 
 /**
- * The fantasy-playoffs hub (playoff_week_start through the final). Leads with
- * this week's winners-bracket games as marquee cards, then the Toilet Bowl
- * with each side's hottest players, then last week's wrap while the recap
- * window is open (regular season only), the rookie draft order with the
- * bracket-decided picks projected, and the bracket itself. Async RSC.
+ * The fantasy-playoffs hub (playoff_week_start through the final), rebuilt
+ * from the stored bracket every week so rounds 2 and 3 need no new code. Top
+ * to bottom: the championship bracket (scores live in it), this week's
+ * winners games as marquee cards, the Toilet Bowl bracket, its games with
+ * form players, the rookie draft order (bracket-decided picks lock as
+ * results land), then last week's wrap while the recap window is open.
+ * Async RSC.
  */
 export async function PlayoffsHub({
   seasonId,
@@ -64,16 +70,16 @@ export async function PlayoffsHub({
     rethrowUnlessTolerable(e);
   }
 
-  // Last week's wrap, while the recap window is open. Only for a REGULAR
-  // season week: the recap pairs games by matchup id, which in playoff weeks
-  // is Sleeper's schedule, not the bracket. The bracket below carries those.
+  // Last week's wrap, while the recap window is open. In a playoff week the
+  // matchups table pairs teams by Sleeper's schedule, not the bracket, so the
+  // head-to-head tiles (Mercy rule, Photo finish, Boom game, won/lost on the
+  // bench line) are rebuilt from the bracket's games below.
   const priorWeek = week - 1;
   let recap: WeekRecap | null = null;
-  let superlatives: Awaited<ReturnType<typeof getWeeklySuperlatives>> | null = null;
+  let superlatives: WeeklySuperlatives | null = null;
   let benchLeader: Awaited<ReturnType<typeof getWeekBenchLeader>> = null;
   if (
     priorWeek >= 1 &&
-    priorWeek < playoffWeekStart &&
     !hasLiveGames &&
     (isRecapWindowForced() || isRecapWindowOpen(new Date(), nextKickoff))
   ) {
@@ -102,6 +108,19 @@ export async function PlayoffsHub({
     ? smackItemsFromSeeds(editorial.smackPosts)
     : smackItemsFromPosts(realSmack);
 
+  if (priorWeek >= playoffWeekStart) {
+    // No bracket data to correct the pairings with: drop the wrap rather
+    // than show Sleeper's schedule games as if they were the playoffs.
+    if (!data?.priorWeekResults) {
+      recap = null;
+    } else {
+      superlatives = bracketSuperlatives(data.priorWeekResults);
+      if (benchLeader) {
+        benchLeader = { ...benchLeader, won: data.priorWeekWon?.get(benchLeader.franchiseSlug) ?? null };
+      }
+    }
+  }
+
   if (!data) {
     return (
       <EmptyState
@@ -129,10 +148,10 @@ export async function PlayoffsHub({
         </p>
       </section>
 
-      {/* This week's playoff games, marquee cards */}
-      {data.winnersGames.length > 0 && (
+      {/* The championship bracket: scores live here, not in a table */}
+      {data.bracket.winners.length > 0 && (
         <HubSection
-          kicker={bowlName ? `The road to ${bowlName}` : "Playoffs"}
+          kicker={bowlName ? `The road to ${bowlName}` : PLAYOFF_HUB_COPY.bracket}
           action={
             <Link
               href={`/playoffs/${seasonYear}`}
@@ -143,6 +162,20 @@ export async function PlayoffsHub({
             </Link>
           }
         >
+          <div data-testid="hub-winners-bracket">
+            <PlayoffBracketStage
+              rounds={data.bracket.winners}
+              bracketType="winners"
+              seasonYear={seasonYear}
+              totalRosters={totalRosters}
+            />
+          </div>
+        </HubSection>
+      )}
+
+      {/* This week's playoff games, marquee cards */}
+      {data.winnersGames.length > 0 && (
+        <HubSection kicker={PLAYOFF_HUB_COPY.bigGames}>
           <div data-testid="playoff-games" className="grid grid-cols-1 gap-6">
             {data.winnersGames.map((g) => (
               <PlayoffGameCard key={g.matchNumber} game={g} live={hasLiveGames} />
@@ -182,10 +215,24 @@ export async function PlayoffsHub({
         </HubSection>
       )}
 
-      {/* The Toilet Bowl */}
-      {data.toiletBowlGames.length > 0 && (
-        <HubSection kicker={PLAYOFF_HUB_COPY.toiletBowl}>
+      {/* The Toilet Bowl bracket */}
+      {data.bracket.losers.length > 0 && (
+        <HubSection kicker={PLAYOFF_HUB_COPY.toiletBowlBracket}>
           <p className="text-body-sm text-text-secondary">{PLAYOFF_HUB_COPY.toiletBowlDek}</p>
+          <div data-testid="hub-losers-bracket">
+            <PlayoffBracketStage
+              rounds={data.bracket.losers}
+              bracketType="losers"
+              seasonYear={seasonYear}
+              totalRosters={totalRosters}
+            />
+          </div>
+        </HubSection>
+      )}
+
+      {/* This week's Toilet Bowl games */}
+      {data.toiletBowlGames.length > 0 && (
+        <HubSection kicker={PLAYOFF_HUB_COPY.toiletBowlGames}>
           <div data-testid="toilet-bowl-games" className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {data.toiletBowlGames.map((g) => (
               <ToiletBowlCard key={g.matchNumber} game={g} live={hasLiveGames} />
@@ -197,29 +244,6 @@ export async function PlayoffsHub({
       {/* Rookie draft order */}
       {data.draft.length > 0 && <DraftOrderCard rows={data.draft} year={seasonYear + 1} />}
 
-      {/* The bracket */}
-      {data.bracket.winners.length > 0 && (
-        <HubSection
-          kicker={PLAYOFF_HUB_COPY.bracket}
-          action={
-            <Link
-              href={`/playoffs/${seasonYear}`}
-              className={`${buttonVariants({ variant: "quiet", size: "sm" })} -mr-3`}
-            >
-              With the Toilet Bowl
-              <ChevronRight aria-hidden="true" strokeWidth={2} data-icon="inline-end" />
-            </Link>
-          }
-        >
-          <PlayoffBracketStage
-            rounds={data.bracket.winners}
-            bracketType="winners"
-            seasonYear={seasonYear}
-            totalRosters={totalRosters}
-          />
-        </HubSection>
-      )}
-
       {/* Last week's wrap (regular season's final week only, until Thursday) */}
       {recap && (
         <WeekRecapSection
@@ -227,6 +251,7 @@ export async function PlayoffsHub({
           recap={recap}
           superlatives={superlatives}
           benchLeader={benchLeader}
+          showFinalScores={false}
         />
       )}
 
@@ -305,10 +330,7 @@ function PlayoffGameCard({ game, live }: { game: HubGame; live: boolean }) {
         teamB.abbreviation ?? teamAcronym(teamB.name),
       )
     : "First-ever meeting";
-  // The round is the page title; each card names its own matchup, always in
-  // the same form (a placement game keeps its name, e.g. "Championship").
-  const seedTag = (t: HubTeam) => (t.seed != null ? `No. ${t.seed}` : "Unseeded");
-  const title = game.placementLabel ?? `${seedTag(teamA)} vs ${seedTag(teamB)}`;
+  const { story } = game;
   return (
     <article
       data-testid="playoff-game"
@@ -317,9 +339,14 @@ function PlayoffGameCard({ game, live }: { game: HubGame; live: boolean }) {
       <div className="relative">
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
           <div className="min-w-0">
-            <h3 className="font-serif text-h2 text-accent-gold">{title}</h3>
+            <p className="text-caption font-semibold text-text-tertiary">
+              <MonoNums text={story.meta} />
+            </p>
+            <h3 className="mt-1 font-serif text-h2 text-accent-gold" data-story={story.key}>
+              {story.title}
+            </h3>
             <p className="mt-1 text-body-sm text-text-secondary">
-              <MonoNums text={h2hLine} />
+              <MonoNums text={story.why ? `${story.why}. ${h2hLine}` : h2hLine} />
             </p>
           </div>
           <StateBadge state={state} />
@@ -499,10 +526,20 @@ function ToiletBowlCard({ game, live }: { game: HubGame; live: boolean }) {
   const state = gameState(game, live);
   return (
     <article data-testid="toilet-bowl-game" className="card-surface card-tint-warm p-4 md:p-6">
-      <div className="flex items-center justify-between gap-3">
-        <h3 className="text-caption font-semibold text-accent-warm">
-          {game.placementLabel ?? game.label}
-        </h3>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-caption font-semibold text-text-tertiary">
+            <MonoNums text={game.story.meta} />
+          </p>
+          <h3 className="mt-1 font-serif text-h3 text-accent-warm" data-story={game.story.key}>
+            {game.story.title}
+          </h3>
+          {game.story.why && (
+            <p className="mt-1 text-caption text-text-secondary">
+              <MonoNums text={game.story.why} />
+            </p>
+          )}
+        </div>
         <StateBadge state={state} />
       </div>
       <div className="mt-3 space-y-2">
@@ -602,8 +639,11 @@ function DraftRow({ row }: { row: HubDraftRow }) {
 }
 
 function DraftOrderCard({ rows, year }: { rows: HubDraftRow[]; year: number }) {
-  const locked = rows.filter((r) => r.basis === "non-playoff (Max PF)");
-  const bracketSet = rows.filter((r) => r.basis !== "non-playoff (Max PF)");
+  // Picks lock as results land: 1-6 from the standings, then 7-8 after the
+  // Wild Card games, and so on. The rest stay projected.
+  const locked = rows.filter((r) => r.status === "locked");
+  const bracketSet = rows.filter((r) => r.status !== "locked");
+  const allFromStandings = locked.every((r) => r.basis === "non-playoff (Max PF)");
   return (
     <HubSection
       kicker={<MonoNums text={PLAYOFF_HUB_COPY.draftOrder(year)} />}
@@ -626,7 +666,9 @@ function DraftOrderCard({ rows, year }: { rows: HubDraftRow[]; year: number }) {
               </h3>
               <StatusChip status="locked" />
             </div>
-            <p className="px-4 pb-2 text-caption text-text-tertiary">{PLAYOFF_HUB_COPY.draftLockedHead}</p>
+            <p className="px-4 pb-2 text-caption text-text-tertiary">
+              {allFromStandings ? PLAYOFF_HUB_COPY.draftLockedHead : PLAYOFF_HUB_COPY.draftLockedHeadLater}
+            </p>
             <ol className="divide-y divide-divider">
               {locked.map((r) => (
                 <DraftRow key={r.pick} row={r} />
@@ -635,7 +677,7 @@ function DraftOrderCard({ rows, year }: { rows: HubDraftRow[]; year: number }) {
           </>
         )}
         {bracketSet.length > 0 && (
-          <div className="border-t border-border">
+          <div className={locked.length > 0 ? "border-t border-border" : undefined}>
             <div className="px-4 pt-4 pb-1">
               <h3 className="text-body-sm font-semibold text-text-primary">
                 <MonoNums text={`Picks ${locked.length + 1}-${rows.length}`} />
@@ -652,4 +694,23 @@ function DraftOrderCard({ rows, year }: { rows: HubDraftRow[]; year: number }) {
       </div>
     </HubSection>
   );
+}
+
+/**
+ * Mercy rule, Photo finish and Boom game from last week's BRACKET games (the
+ * matchups table pairs playoff weeks by Sleeper's schedule). A team with no
+ * bracket game that week, such as a bye, is left out.
+ */
+function bracketSuperlatives(results: MatchupResult[]): WeeklySuperlatives {
+  if (results.length === 0) {
+    return { closestWin: null, biggestBlowout: null, highestScorer: null, lowestScorer: null };
+  }
+  const byMargin = [...results].sort((a, b) => a.margin - b.margin);
+  const top = [...results].sort((a, b) => b.winnerScore - a.winnerScore)[0];
+  return {
+    closestWin: byMargin[0],
+    biggestBlowout: byMargin.length > 1 ? byMargin[byMargin.length - 1] : null,
+    highestScorer: { franchiseName: top.winner, franchiseSlug: top.winnerSlug, points: top.winnerScore },
+    lowestScorer: null,
+  };
 }
