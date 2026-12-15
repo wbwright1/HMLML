@@ -4,6 +4,7 @@ import { getSeasonStandings } from "@/lib/queries/seasons";
 import { getNflState, isWeekOneLeadWindowActive } from "@/lib/queries/nfl-state";
 import { computeIsBetweenWeeks, getNextKickoff } from "@/lib/queries/kickoff";
 import { resolveHubSeasonType, isPreWeekOne } from "@/lib/hub/season-state";
+import { isFantasyPlayoffWeek } from "@/lib/hub/playoff-hub";
 import type { NflSeasonType } from "@/lib/queries/nfl-state";
 import { PreseasonHub } from "@/components/hub/preseason-hub";
 import { RegularSeasonHub } from "@/components/hub/regular-season-hub";
@@ -71,6 +72,28 @@ export default async function HomePage() {
     return <PreseasonHub latestSeason={latestSeason} />;
   }
 
+  // Fantasy playoffs (playoff_week_start on): Sleeper's NFL state still says
+  // "regular" through NFL week 18, so the league's own playoff week decides.
+  const hubWeek = matchupData?.week ?? nflState?.week ?? 1;
+  const isPlayoffWeek =
+    latestSeason != null && isFantasyPlayoffWeek(hubWeek, latestSeason.playoffWeekStart);
+  if (latestSeason && (seasonType === "post" || (seasonType === "regular" && isPlayoffWeek))) {
+    const nextKickoff = hasLiveMatchups
+      ? null
+      : await getNextKickoff(latestSeason.seasonYear, hubWeek);
+    return (
+      <PlayoffsHub
+        seasonId={latestSeason.id}
+        seasonYear={latestSeason.seasonYear}
+        week={hubWeek}
+        playoffWeekStart={latestSeason.playoffWeekStart ?? 15}
+        totalRosters={latestSeason.totalRosters ?? null}
+        nextKickoff={nextKickoff}
+        hasLiveGames={hasLiveMatchups}
+      />
+    );
+  }
+
   if (seasonType === "regular") {
     // Between-weeks sub-state (the Tue/Wed lull): the slate is set but no game
     // has kicked off. When true, we surface the next-kickoff countdown target.
@@ -97,17 +120,6 @@ export default async function HomePage() {
         nflWeek={Math.max(1, nflState?.week ?? matchupData?.week ?? 1)}
         isBetweenWeeks={isBetweenWeeks}
         nextKickoff={nextKickoff}
-      />
-    );
-  }
-
-  if (seasonType === "post") {
-    return (
-      <PlayoffsHub
-        matchupData={matchupData}
-        latestSeason={latestSeason}
-        nflWeek={Math.max(1, nflState?.week ?? matchupData?.week ?? 1)}
-        hasLiveGames={hasLiveMatchups}
       />
     );
   }

@@ -1007,9 +1007,17 @@ async function syncDrafts(leagueId: string): Promise<SyncStepResult> {
 // Step E: Playoff Bracket Sync
 // ---------------------------------------------------------------------------
 
-async function syncPlayoffBracket(leagueId: string): Promise<SyncStepResult> {
+/**
+ * Exported for the hourly sync, which re-reads the bracket during the fantasy
+ * playoffs: results land in Sleeper's bracket within the hour, and the commish
+ * can re-seed it by hand, so the daily cadence left the hub a day behind.
+ */
+export async function syncPlayoffBracket(
+  leagueId: string,
+  syncType: "daily" | "hourly" = "daily",
+): Promise<SyncStepResult> {
   const startTime = Date.now();
-  const logId = await logSyncStart("daily", "playoffs");
+  const logId = await logSyncStart(syncType, "playoffs");
 
   try {
     // Fetch the league to check season status

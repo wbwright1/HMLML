@@ -586,6 +586,22 @@ export const HUB_LABELS = Object.freeze({
   boxScores: 'Box scores',
 } as const);
 
+/** Copy for the fantasy-playoffs hub (weeks 15-17). Sentence case labels. */
+export const PLAYOFF_HUB_COPY = Object.freeze({
+  toiletBowl: 'Toilet Bowl',
+  toiletBowlDek: 'Losing advances you here. Nobody wants to be the last one standing.',
+  onBye: 'On bye',
+  playersToWatch: 'Players to watch',
+  hotWindow: (weeks: number) => `Avg, last ${weeks} wks`,
+  draftOrder: (year: number) => `${year} rookie draft order`,
+  draftLockedHead: 'Locked: Toilet Bowl teams, lowest Max PF picks first',
+  draftProjectedHead: 'Set by the playoffs: projected if the higher seed wins every game',
+  bracket: 'The bracket',
+  fullBracket: 'Full bracket',
+  locked: 'Locked',
+  projected: 'Projected',
+} as const);
+
 /** "Boom Game" -> "Boom game", "No-Show" -> "No-show": SNARKY_LABELS are Title
  * Case for the pages that title with them; hub labels are sentence case. */
 export function sentenceCaseLabel(label: string): string {

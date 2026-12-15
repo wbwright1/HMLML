@@ -311,6 +311,7 @@ const getLatestSeasonUncached = cache(async function getLatestSeason() {
         seasonYear: seasons.seasonYear,
         status: seasons.status,
         playoffWeekStart: seasons.playoffWeekStart,
+        totalRosters: seasons.totalRosters,
       })
       .from(seasons)
       .orderBy(desc(seasons.seasonYear))
