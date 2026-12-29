@@ -384,7 +384,7 @@ function PlayoffGameCard({
           <StateBadge state={state} />
         </div>
 
-        <div className="mt-6 space-y-4">
+        <div className={undercard ? "mt-4 grid gap-x-8 gap-y-2 md:grid-cols-2" : "mt-6 space-y-4"}>
           <ScoreRow team={teamA} game={game} state={state} compact={undercard} />
           <ScoreRow team={teamB} game={game} state={state} compact={undercard} />
         </div>

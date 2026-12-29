@@ -409,6 +409,10 @@
         display: grid;
         grid-template-columns: minmax(0, 1fr);
         background: radial-gradient(closest-side, rgba(226, 184, 88, 0.2), transparent);
+        /* Shoulders may run to the screen edge, never past it. */
+        margin-inline: -1rem;
+        padding-inline: 1rem;
+        overflow-x: clip;
     }
     .title-squad {
         container-type: inline-size;
@@ -421,24 +425,32 @@
         position: relative;
     }
     .title-row + .title-row {
-        margin-top: -12cqw;
+        margin-top: -17cqw;
     }
     .title-cutout {
         flex: none;
-        width: 41cqw;
+        width: 52cqw;
         height: auto;
-        margin-inline: -5.5cqw;
+        margin-inline: -10cqw;
         mask-image: linear-gradient(#000 72%, transparent 98%);
     }
     .title-row[data-depth="1"] .title-cutout {
-        width: 38cqw;
-        margin-inline: -7cqw;
-        filter: brightness(0.86);
+        width: 46cqw;
+        margin-inline: -11.5cqw;
+        filter: brightness(0.88);
     }
     .title-row[data-depth="2"] .title-cutout {
-        width: 35cqw;
-        margin-inline: -4cqw;
-        filter: brightness(0.7);
+        width: 42cqw;
+        margin-inline: -7cqw;
+        filter: brightness(0.76);
+    }
+    /* Beaten in the final: the color goes out of the squad. The plate under
+       the poster says who won in words. */
+    .title-squad[data-lost="true"] {
+        filter: grayscale(1) brightness(0.6);
+    }
+    .title-squad[data-side="a"] {
+        margin-bottom: 4.5rem;
     }
     .title-vs {
         position: absolute;
@@ -460,14 +472,20 @@
             grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
         }
         .title-squad[data-side="a"] {
-            margin-right: 3.5rem;
+            margin-right: 3rem;
+            margin-bottom: 0;
         }
         .title-squad[data-side="b"] {
-            margin-left: 3.5rem;
+            margin-left: 3rem;
         }
         .title-vs {
             font-size: clamp(9rem, 17vw, 13rem);
             -webkit-text-stroke-width: 16px;
+        }
+    }
+    @media (min-width: 1280px) {
+        .title-poster {
+            overflow-x: visible;
         }
     }
 }

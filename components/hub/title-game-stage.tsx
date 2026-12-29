@@ -68,20 +68,20 @@ export function TitleGameStage({
       </div>
 
       <div className="title-poster mt-6">
-        <Squad team={game.teamA} starters={a.starters} side="a" />
+        <Squad team={game.teamA} starters={a.starters} side="a" lost={loser === game.teamA && winner != null} />
         <p className="title-vs" aria-hidden="true">
           VS
         </p>
-        <Squad team={game.teamB} starters={b.starters} side="b" />
+        <Squad team={game.teamB} starters={b.starters} side="b" lost={loser === game.teamB && winner != null} />
       </div>
 
       <div className="card-surface card-tint-gold relative">
-        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-4 p-4 md:p-6">
+        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-4 p-4 md:gap-16 md:p-6">
           <TeamPlate game={game} team={game.teamA} starters={a.starters} state={state} />
           <TeamPlate game={game} team={game.teamB} starters={b.starters} state={state} flip />
         </div>
         {hasLineups && (
-          <div className="border-t border-divider px-4 py-2 md:px-6">
+          <div className="border-t border-divider px-3 py-2 md:px-6">
             <Tape a={a.starters} b={b.starters} state={state} />
           </div>
         )}
@@ -98,16 +98,26 @@ export function TitleGameStage({
   );
 }
 
-function Squad({ team, starters, side }: { team: HubTeam; starters: TitleStarter[]; side: "a" | "b" }) {
+function Squad({
+  team,
+  starters,
+  side,
+  lost,
+}: {
+  team: HubTeam;
+  starters: TitleStarter[];
+  side: "a" | "b";
+  lost: boolean;
+}) {
   if (starters.length === 0) {
     return (
-      <div className="title-squad flex items-center justify-center" data-side={side}>
+      <div className="title-squad flex items-center justify-center" data-side={side} data-lost={lost}>
         <TeamCrest team={team} size={160} />
       </div>
     );
   }
   return (
-    <div className="title-squad" data-side={side} data-testid="title-squad" aria-hidden="true">
+    <div className="title-squad" data-side={side} data-lost={lost} data-testid="title-squad" aria-hidden="true">
       {posterRows(starters).map((row, i, rows) => (
         <div key={i} className="title-row" data-depth={rows.length - 1 - i}>
           {row.map((p) => (
@@ -200,7 +210,7 @@ function Tape({ a, b, state }: { a: TitleStarter[]; b: TitleStarter[]; state: St
         return (
           <li
             key={i}
-            className="grid grid-cols-[minmax(0,1fr)_4rem_minmax(0,1fr)] items-center gap-2 md:grid-cols-[minmax(0,1fr)_6rem_minmax(0,1fr)]"
+            className="grid grid-cols-[minmax(0,1fr)_3.5rem_minmax(0,1fr)] items-center gap-1 md:grid-cols-[minmax(0,1fr)_6rem_minmax(0,1fr)] md:gap-2"
           >
             <TapeSide starter={row.a} ahead={av > bv} state={state} />
             <span className="text-center text-caption text-text-tertiary">{slotLabel(row.slot)}</span>
@@ -233,7 +243,7 @@ function TapeSide({
   }
   const out = !s.played && s.ruledOut;
   return (
-    <span className={`flex min-w-0 items-center justify-between gap-2 ${dir}`}>
+    <span className={`flex min-w-0 items-center justify-between gap-1.5 md:gap-2 ${dir}`}>
       <PlayerLink
         playerId={s.playerId}
         className={`flex min-h-11 min-w-0 items-center text-body-sm md:text-body ${ahead ? "font-semibold text-text-primary" : "text-text-secondary"}`}
