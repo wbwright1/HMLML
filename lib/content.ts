@@ -607,18 +607,9 @@ export const PLAYOFF_HUB_COPY = Object.freeze({
   thirdPlace: 'The 3rd place game',
 } as const);
 
-/** The championship stage that leads the hub in the final week. */
-export const TITLE_GAME_COPY = Object.freeze({
-  fallbackTitle: 'The Championship',
-  won: 'won it all',
-  projected: 'Projected',
-  projShort: 'proj',
-  points: 'Points',
-  champion: 'Champion',
-  runnerUp: 'Runner-up',
-  lineups: 'Starting lineups, slot by slot',
-  emptySlot: 'Empty slot',
-} as const);
+// The title game stage is a client island, and this module reaches the database
+// (editorial content), so its copy lives beside its logic.
+export { TITLE_GAME_COPY } from "@/lib/hub/title-game-copy";
 
 /** "Boom Game" -> "Boom game", "No-Show" -> "No-show": SNARKY_LABELS are Title
  * Case for the pages that title with them; hub labels are sentence case. */

@@ -2,6 +2,9 @@
 // lineups into the poster (who stands where) and the slot-by-slot tape, plus
 // the copy above it. Pure: no database, no network.
 
+/** Where his NFL game stands. Drives the poster's shading and the tape's tag. */
+export type StarterPhase = "yet" | "playing" | "done";
+
 export interface TitleStarter {
   playerId: string;
   name: string;
@@ -11,8 +14,12 @@ export interface TitleStarter {
   slot: string;
   projected: number | null;
   points: number;
-  /** His NFL game has kicked off (or is over), so `points` is real. */
-  played: boolean;
+  /** Once this leaves "yet" his `points` are real. */
+  phase: StarterPhase;
+  /** His NFL game's calendar day ("2027-01-03"); null when he has no game. */
+  gameDate: string | null;
+  /** Points scored in THIS team's lineup this season, before this week. */
+  seasonPoints: number;
   /** "Out", "IR"...: he scores nothing as things stand. */
   ruledOut: string | null;
 }
@@ -38,9 +45,63 @@ export function ruledOutStatus(injuryStatus: string | null): string | null {
   return injuryStatus != null && RULED_OUT.has(injuryStatus) ? injuryStatus : null;
 }
 
+/**
+ * A starter's phase from his NFL game's status. Points on the board beat a
+ * schedule feed that still says pre_game: he is playing.
+ */
+export function starterPhase(gameStatus: string | null | undefined, points: number): StarterPhase {
+  if (gameStatus === "complete" || gameStatus === "canceled") return "done";
+  if (gameStatus == null || gameStatus === "pre_game") return points !== 0 ? "playing" : "yet";
+  return "playing";
+}
+
+export interface PhaseCounts {
+  playing: number;
+  toPlay: number;
+  done: number;
+}
+
+/** A ruled-out starter is not "to play": nothing more is coming from him. */
+export function phaseCounts(starters: TitleStarter[]): PhaseCounts {
+  const playing = starters.filter((s) => s.phase === "playing").length;
+  const toPlay = starters.filter((s) => s.phase === "yet" && !s.ruledOut).length;
+  return { playing, toPlay, done: starters.length - playing - toPlay };
+}
+
+export type TitleState = "upcoming" | "live" | "scored" | "final";
+
+/**
+ * The stage's state from the players themselves. Only the bracket can say
+ * "final"; without lineups the page's own read stands.
+ */
+export function titleState(pageState: TitleState, starters: TitleStarter[]): TitleState {
+  if (pageState === "final" || starters.length === 0) return pageState;
+  if (starters.some((s) => s.phase === "playing")) return "live";
+  return starters.some((s) => s.phase === "done") ? "scored" : "upcoming";
+}
+
+/**
+ * Whether scores can move right now: someone is playing, or his game is due
+ * today or earlier and has not finished. Uses the game's own date, not clock
+ * windows, so a holiday kickoff or a finish past midnight is covered.
+ */
+export function shouldPoll(starters: TitleStarter[], today: string): boolean {
+  return starters.some(
+    (s) => s.phase === "playing" || (s.phase === "yet" && s.gameDate != null && s.gameDate <= today),
+  );
+}
+
+/** "2027-01-03" -> "Sun". */
+export function gameDayLabel(gameDate: string | null): string | null {
+  if (!gameDate) return null;
+  const day = new Date(`${gameDate}T12:00:00Z`);
+  if (Number.isNaN(day.getTime())) return null;
+  return new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" }).format(day);
+}
+
 /** What he is worth right now: real points once he plays, else the projection. */
 export function starterValue(s: TitleStarter): number {
-  if (s.played) return s.points;
+  if (s.phase !== "yet") return s.points;
   return s.ruledOut ? 0 : s.projected ?? 0;
 }
 
@@ -50,15 +111,14 @@ export function projectedTotal(starters: TitleStarter[]): number {
 }
 
 /**
- * The poster's three rows, back to front, biggest names in front: the top
- * three projections stand up front with the best in the middle, the next four
- * fill the second row and the rest stand at the back. Set by projection, not
- * live points, so nobody changes places mid-game.
+ * The poster's three rows, back to front: the three who scored the most in
+ * this team's lineup this season stand up front with the best in the middle,
+ * the next four fill the second row and the rest stand at the back. This
+ * week's points are left out, so nobody changes places mid-game.
  */
 export function posterRows(starters: TitleStarter[]): TitleStarter[][] {
-  const worth = (s: TitleStarter) => (s.ruledOut ? 0 : s.projected ?? 0);
   const ranked = [...starters].sort(
-    (a, b) => worth(b) - worth(a) || a.playerId.localeCompare(b.playerId),
+    (a, b) => b.seasonPoints - a.seasonPoints || a.playerId.localeCompare(b.playerId),
   );
   const [first, second, third, ...rest] = ranked;
   const front = [second, first, third].filter((s): s is TitleStarter => s != null);

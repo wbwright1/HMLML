@@ -34,7 +34,8 @@ import type { MatchupResult } from "@/lib/queries/superlatives";
 import { getBowlName } from "@/lib/bowl-names";
 import { ownerOf } from "@/lib/pick-ownership";
 import { rethrowUnlessTolerable } from "@/lib/db-guard";
-import { ruledOutStatus, type TitleStarter } from "@/lib/hub/title-game";
+import type { TitleStarter } from "@/lib/hub/title-game";
+import { getTitleLineups } from "@/lib/queries/title-game";
 import {
   bracketResults,
   buildStorylines,
@@ -351,71 +352,6 @@ export async function getHotPlayers(
         a.playerId.localeCompare(b.playerId),
     );
     out.set(rosterId, list.slice(0, HOT_PLAYERS_PER_TEAM));
-  }
-  return out;
-}
-
-/**
- * Both finalists' starting lineups for the week, keyed by roster. A player's
- * points only count as real once his NFL game has left pre_game.
- */
-async function getTitleLineups(
-  seasonId: number,
-  seasonYear: number,
-  week: number,
-  rosterIds: number[],
-): Promise<Map<number, TitleStarter[]>> {
-  const [rows, games] = await Promise.all([
-    db
-      .select({
-        rosterId: playerWeekPoints.rosterId,
-        playerId: playerWeekPoints.playerId,
-        slot: playerWeekPoints.slot,
-        points: playerWeekPoints.points,
-        projected: playerWeekPoints.projectedPoints,
-        fullName: players.fullName,
-        firstName: players.firstName,
-        lastName: players.lastName,
-        position: players.position,
-        nflTeam: players.nflTeam,
-        injuryStatus: players.injuryStatus,
-      })
-      .from(playerWeekPoints)
-      .innerJoin(players, eq(players.id, playerWeekPoints.playerId))
-      .where(
-        and(
-          eq(playerWeekPoints.seasonId, seasonId),
-          eq(playerWeekPoints.week, week),
-          eq(playerWeekPoints.started, true),
-          inArray(playerWeekPoints.rosterId, rosterIds.map(String)),
-        ),
-      ),
-    db
-      .select({ home: nflGames.homeTeam, away: nflGames.awayTeam, status: nflGames.status })
-      .from(nflGames)
-      .where(and(eq(nflGames.seasonYear, seasonYear), eq(nflGames.week, week))),
-  ]);
-  const kickedOff = new Set(
-    games
-      .filter((g) => g.status !== "pre_game" && g.status !== "canceled")
-      .flatMap((g) => [g.home, g.away]),
-  );
-  const out = new Map<number, TitleStarter[]>();
-  for (const r of rows) {
-    const name = r.fullName ?? "Unknown player";
-    const list = out.get(Number(r.rosterId)) ?? [];
-    list.push({
-      playerId: r.playerId,
-      name,
-      shortName: r.firstName && r.lastName ? `${r.firstName.charAt(0)}. ${r.lastName}` : name,
-      position: r.position,
-      slot: r.slot ?? r.position ?? "FLEX",
-      projected: r.projected,
-      points: r.points,
-      played: r.points !== 0 || (r.nflTeam != null && kickedOff.has(r.nflTeam)),
-      ruledOut: ruledOutStatus(r.injuryStatus),
-    });
-    out.set(Number(r.rosterId), list);
   }
   return out;
 }

@@ -432,17 +432,29 @@
         width: 52cqw;
         height: auto;
         margin-inline: -10cqw;
+        filter: brightness(var(--depth, 1));
+        transition: filter 400ms ease;
         mask-image: linear-gradient(#000 72%, transparent 98%);
     }
     .title-row[data-depth="1"] .title-cutout {
         width: 46cqw;
         margin-inline: -11.5cqw;
-        filter: brightness(0.88);
+        --depth: 0.88;
     }
     .title-row[data-depth="2"] .title-cutout {
         width: 42cqw;
         margin-inline: -7cqw;
-        filter: brightness(0.76);
+        --depth: 0.76;
+    }
+    /* Where his game stands: full color with a green edge while he plays, full
+       color while he waits, gray once he is done (or ruled out). The lineup
+       under the poster says the same in words. */
+    .title-row .title-cutout[data-phase="playing"] {
+        --depth: 1;
+        filter: drop-shadow(0 0 1px var(--accent-green)) drop-shadow(0 0 5px var(--accent-green));
+    }
+    .title-row .title-cutout[data-phase="done"] {
+        filter: grayscale(1) brightness(0.5);
     }
     /* Beaten in the final: the color goes out of the squad. The plate under
        the poster says who won in words. */
