@@ -119,6 +119,8 @@ Card gradient fill: `linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255
 
 The homepage renders different content based on the football calendar, determined by the Sleeper NFL state endpoint (`/v1/state/nfl`, via `lib/queries/nfl-state.ts`). Each state has its own component in `components/hub/`: `preseason-hub.tsx`, `regular-season-hub.tsx` (which hands off to `between-weeks-hub.tsx` from the Tuesday week roll to Thursday kickoff), `playoffs-hub.tsx`, and `offseason-hub.tsx`. Read the component for the current module order; it changes often.
 
+In the final week `playoffs-hub.tsx` leads with the championship stage (`components/hub/title-game-stage.tsx`, pure logic in `lib/hub/title-game.ts`): a poster of both starting lineups as cutouts, then the lineups slot by slot. It uses `.text-bowl`, the one title larger than `.text-display`; the season's top scorers in that team's lineup stand in front; each cutout is shaded by his NFL game (green edge playing, full color to play, gray done or out), always repeated in words in the lineup below; and it stays up after the final with the champion named.
+
 Between-weeks specifics worth knowing: the post-week recap (`components/hub/week-recap-section.tsx`, data from `lib/queries/week-recap.ts`) leads the page until the Thursday morning cron (06:00 UTC daily sync, `isRecapWindowOpen` in `lib/hub/week-recap.ts`); Thursday daytime is the slate-only view. The recap sits in the main column so phones see it, and it renders only when every prior-week matchup is `complete`.
 
 ## Animation Philosophy

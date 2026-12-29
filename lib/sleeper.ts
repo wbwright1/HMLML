@@ -15,6 +15,7 @@ import {
   SleeperWeekStatsSchema,
   SleeperProjectionsSchema,
   SleeperTrendingAddSchema,
+  SleeperPlayerInjurySchema,
   SleeperScheduleGameSchema,
   SleeperSeasonProjectionSchema,
   type SleeperLeague,
@@ -32,6 +33,7 @@ import {
   type SleeperWeekStats,
   type SleeperProjections,
   type SleeperTrendingAdd,
+  type SleeperPlayerInjury,
   type SleeperScheduleGame,
   type SleeperSeasonProjection,
 } from "./sleeper-schemas";
@@ -239,6 +241,23 @@ export async function getAllPlayers(): Promise<
   return fetchSleeper(
     "/players/nfl",
     z.record(z.string(), SleeperPlayerSchema)
+  );
+}
+
+/**
+ * One player's current injury designation. The bulk players endpoint is ~5MB
+ * and fetched once a day, which is too slow for "is he cleared to play" on a
+ * game day; this one is a few KB. Undocumented, so callers fall back to the
+ * stored status on an error.
+ */
+export async function getPlayerInjury(
+  playerId: string,
+  revalidate: number
+): Promise<SleeperResult<SleeperPlayerInjury>> {
+  return fetchSleeper(
+    `${SLEEPER_PROJECTIONS_HOST}/players/nfl/${playerId}`,
+    SleeperPlayerInjurySchema,
+    { revalidate }
   );
 }
 

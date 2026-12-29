@@ -242,6 +242,14 @@ export const SleeperPlayerSchema = z
 
 export type SleeperPlayer = z.infer<typeof SleeperPlayerSchema>;
 
+// injury_status is required (nullable) on purpose: a payload without it must
+// fail validation, not read as "healthy".
+export const SleeperPlayerInjurySchema = z.object({
+  injury_status: z.string().nullable(),
+});
+
+export type SleeperPlayerInjury = z.infer<typeof SleeperPlayerInjurySchema>;
+
 // ─── Player Stats ───────────────────────────────────────────────────────────
 
 export const SleeperPlayerStatsSchema = z.record(

@@ -61,6 +61,7 @@ _agents/, _work/     Agent personas/pipeline and its working directory
 - Correctness over performance (12 users). Schema is forward-compatible; code builds only what is needed now.
 
 ## Sync
+- The clock is a Cloudflare Worker (`workers/sync-cron`, deployed by hand with wrangler); the GitHub workflows are its backup and failure alarm, and run hours late on their own.
 - Three tiers: daily cron (players, settings), hourly cron (transactions, rosters), and a client 30s poller hitting `/api/live-scores` during game windows.
 - Every sync endpoint: verify the Vercel `CRON_SECRET` header; call Sleeper only via `lib/sleeper.ts`; Zod-validate; write in a transaction (atomic per data type, so a failed transaction sync cannot corrupt rosters); log to `sync_log` (status, row counts, duration, errors); on success or partial success call `revalidateSite()` and never let a revalidation failure fail the sync; return an HTTP status.
 - Each data type tracks its own last-successful-sync timestamp.

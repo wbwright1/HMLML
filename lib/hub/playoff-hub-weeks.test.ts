@@ -94,6 +94,16 @@ function facts(over: Partial<StoryFacts> = {}): StoryFacts {
 }
 
 describe("buildStorylines", () => {
+  it("keeps a title-race tagline off the 3rd place game and never doubles the full stop", () => {
+    const namedRivalry = { name: "The Handoff", tagline: "One of them wins the title. The other one is next." };
+    const lastBracketMeeting = { seasonYear: 2024, bracketType: "winners" as const, winnerId: facts().a.franchiseId };
+    const [third] = buildStorylines([facts({ namedRivalry, lastBracketMeeting, placement: 3 })]);
+    expect(third.title).toBe("The Handoff");
+    expect(third.why).toBe(`${facts().a.name} won their 2024 playoff meeting`);
+    expect(buildStorylines([facts({ namedRivalry, lastBracketMeeting: null, placement: 3 })])[0].why).toBeNull();
+    const [final] = buildStorylines([facts({ namedRivalry, placement: 1 })]);
+    expect(final.why).toBe("One of them wins the title. The other one is next");
+  });
   it("a named rivalry wins the title", () => {
     const [s] = buildStorylines([facts({ namedRivalry: { name: "The Plunger Bowl", tagline: null }, seasonSeries: { aWins: 1, bWins: 1 } })]);
     expect(s.title).toBe("The Plunger Bowl");

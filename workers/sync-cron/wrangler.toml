@@ -1,0 +1,22 @@
+# The clock for HMLML's syncs. GitHub Actions fires the "hourly" cron 3 to 6
+# times a day (gaps up to 11 hours, December 2026), and Vercel's hobby tier only
+# allows daily crons, so a Cloudflare cron trigger keeps the schedule instead.
+# The GitHub workflows stay on as a backup and as the failure alarm.
+#
+#   npx wrangler deploy                     (from this folder)
+#   npx wrangler secret put CRON_SECRET     (same value as in Vercel)
+#   npx wrangler tail                       (watch it run)
+name = "hmlml-sync-cron"
+main = "index.js"
+compatibility_date = "2026-10-01"
+workers_dev = false
+
+[triggers]
+# Every hour, and the daily sync at 10:20 UTC (before dawn in Chicago).
+crons = ["0 * * * *", "20 10 * * *"]
+
+[vars]
+SITE_URL = "https://hmlml.app"
+
+[observability]
+enabled = true
