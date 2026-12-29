@@ -1,13 +1,13 @@
 // The championship stage's lineups. The page reads them from Postgres; the
-// live route (/api/title-game) passes Sleeper's current lineups, points and
-// game statuses in, because the "hourly" sync is hours apart in practice and
-// the finalists' week can start and finish between two runs.
+// live route (/api/title-game) passes Sleeper's current lineups, points, injury
+// statuses and game statuses in, because a late swap or a ruled-out star should
+// not wait for a sync.
 
 import { and, eq, inArray, lt, sum } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { nflGames, playerWeekPoints, players, seasons } from "@/lib/db/schema";
 import { alignStarterSlots } from "@/lib/lineup-slots";
-import { getLeagueMatchups, getNflSchedule } from "@/lib/sleeper";
+import { getLeagueMatchups, getNflSchedule, getPlayerInjury } from "@/lib/sleeper";
 import { getLatestSeason } from "@/lib/queries/matchups";
 import { getSeasonBracket } from "@/lib/queries/playoff-bracket";
 import { ruledOutStatus, starterPhase, type TitleStarter } from "@/lib/hub/title-game";
@@ -22,6 +22,20 @@ interface WeekGame {
 interface LiveWeek {
   starters: { rosterId: string; playerId: string; slot: string; points: number }[];
   games: WeekGame[];
+  /** Current designations by player; a player missing here uses the stored one. */
+  injuries: Map<string, string | null>;
+}
+
+/** How long a starter's injury status is reused before Sleeper is asked again. */
+const INJURY_REVALIDATE_SECONDS = 300;
+
+async function liveInjuries(playerIds: string[]): Promise<Map<string, string | null>> {
+  const results = await Promise.all(
+    playerIds.map((id) => getPlayerInjury(id, INJURY_REVALIDATE_SECONDS)),
+  );
+  return new Map(
+    results.flatMap((r, i) => ("error" in r ? [] : [[playerIds[i], r.data.injury_status] as const])),
+  );
 }
 
 async function storedGames(seasonYear: number, week: number): Promise<WeekGame[]> {
@@ -124,7 +138,11 @@ export async function getTitleLineups(
       phase: starterPhase(game?.status, s.points),
       gameDate: game?.date ?? null,
       seasonPoints: seasonOf.get(key(s.rosterId, s.playerId)) ?? 0,
-      ruledOut: ruledOutStatus(p?.injuryStatus ?? null),
+      ruledOut: ruledOutStatus(
+        live?.injuries.has(s.playerId)
+          ? live.injuries.get(s.playerId) ?? null
+          : p?.injuryStatus ?? null,
+      ),
     });
     out.set(Number(s.rosterId), list);
   }
@@ -176,15 +194,18 @@ export async function getLiveTitleGame(): Promise<LiveTitleGame | null> {
   const rosterPositions = (row.settings as { roster_positions?: string[] } | null)?.roster_positions;
   const rosterIds = [final.team1.rosterId, final.team2.rosterId];
   const sides = matchups.data.filter((m) => rosterIds.includes(m.roster_id));
+  const starters = sides.flatMap((m) =>
+    alignStarterSlots(rosterPositions, m.starters).map((s) => ({
+      ...s,
+      rosterId: String(m.roster_id),
+      points: m.players_points?.[s.playerId] ?? 0,
+    })),
+  );
+  const injuries = await liveInjuries(starters.map((s) => s.playerId));
   const lineups = await getTitleLineups(season.id, season.seasonYear, week, rosterIds, {
     games,
-    starters: sides.flatMap((m) =>
-      alignStarterSlots(rosterPositions, m.starters).map((s) => ({
-        ...s,
-        rosterId: String(m.roster_id),
-        points: m.players_points?.[s.playerId] ?? 0,
-      })),
-    ),
+    starters,
+    injuries,
   });
   return {
     week,

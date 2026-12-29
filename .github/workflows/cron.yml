@@ -1,7 +1,9 @@
 name: Hourly Cron
 on:
   schedule:
-    - cron: '0 * * * *'  # every hour
+    # Backup only: GitHub runs this hours apart. The real hourly clock is the
+    # Cloudflare Worker in workers/sync-cron.
+    - cron: '37 * * * *'
   workflow_dispatch:
 jobs:
   call-api:
