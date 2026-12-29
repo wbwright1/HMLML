@@ -252,6 +252,15 @@
         letter-spacing: -0.01em; /* serif needs less than Geist did */
     }
 
+    /* The championship stage only: the one title bigger than .text-display. */
+    .text-bowl {
+        font-family: var(--font-serif);
+        font-weight: 400;
+        font-size: clamp(3.25rem, 10vw, 7rem); /* 52-112px */
+        line-height: 0.95;
+        letter-spacing: -0.02em;
+    }
+
     .text-h1 {
         font-family: var(--font-serif);
         font-style: normal;
@@ -387,6 +396,79 @@
         border-radius: 50%;
         background: radial-gradient(closest-side, rgba(120, 150, 110, 0.06), transparent);
         pointer-events: none;
+    }
+}
+
+/* Title game poster: both starting lineups as cutouts, three rows deep, facing
+   off across a big VS. Rows overlap and each bust fades out at the bottom so
+   the photo's flat edge never shows. Everything scales off the squad's own
+   width (cqw). Phones stack the squads with the VS on the seam. */
+@layer components {
+    .title-poster {
+        position: relative;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        background: radial-gradient(closest-side, rgba(226, 184, 88, 0.2), transparent);
+    }
+    .title-squad {
+        container-type: inline-size;
+        min-height: 12rem;
+        padding-top: 0.5rem;
+    }
+    .title-row {
+        display: flex;
+        justify-content: center;
+        position: relative;
+    }
+    .title-row + .title-row {
+        margin-top: -12cqw;
+    }
+    .title-cutout {
+        flex: none;
+        width: 41cqw;
+        height: auto;
+        margin-inline: -5.5cqw;
+        mask-image: linear-gradient(#000 72%, transparent 98%);
+    }
+    .title-row[data-depth="1"] .title-cutout {
+        width: 38cqw;
+        margin-inline: -7cqw;
+        filter: brightness(0.86);
+    }
+    .title-row[data-depth="2"] .title-cutout {
+        width: 35cqw;
+        margin-inline: -4cqw;
+        filter: brightness(0.7);
+    }
+    .title-vs {
+        position: absolute;
+        inset: 0;
+        z-index: var(--z-raised);
+        display: grid;
+        place-items: center;
+        pointer-events: none;
+        font-family: var(--font-serif);
+        font-size: 6.5rem;
+        line-height: 1;
+        letter-spacing: -0.04em;
+        color: var(--accent-gold);
+        -webkit-text-stroke: 10px var(--canvas);
+        paint-order: stroke fill;
+    }
+    @media (min-width: 768px) {
+        .title-poster {
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        }
+        .title-squad[data-side="a"] {
+            margin-right: 3.5rem;
+        }
+        .title-squad[data-side="b"] {
+            margin-left: 3.5rem;
+        }
+        .title-vs {
+            font-size: clamp(9rem, 17vw, 13rem);
+            -webkit-text-stroke-width: 16px;
+        }
     }
 }
 

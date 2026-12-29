@@ -34,6 +34,7 @@ import type { MatchupResult } from "@/lib/queries/superlatives";
 import { getBowlName } from "@/lib/bowl-names";
 import { ownerOf } from "@/lib/pick-ownership";
 import { rethrowUnlessTolerable } from "@/lib/db-guard";
+import { ruledOutStatus, type TitleStarter } from "@/lib/hub/title-game";
 import {
   bracketResults,
   buildStorylines,
@@ -47,6 +48,20 @@ import {
   type StoryFacts,
   type Storyline,
 } from "@/lib/hub/playoff-hub";
+
+/** One finalist's side of the championship stage. */
+export interface TitleSide {
+  /** This week's synced starting lineup; empty until it syncs. */
+  starters: TitleStarter[];
+  titles: number[];
+  finalsLost: number[];
+}
+
+export interface TitleGame {
+  game: HubGame;
+  a: TitleSide;
+  b: TitleSide;
+}
 
 /** Weeks of form the "players to watch" read covers. */
 export const HOT_WINDOW_WEEKS = 3;
@@ -89,6 +104,7 @@ export interface HubGame {
   bracketType: "winners" | "losers";
   matchNumber: number;
   label: string;
+  placement: number | null;
   placementLabel: string | null;
   decided: boolean;
   teamA: HubTeam;
@@ -114,6 +130,9 @@ export interface PlayoffHubData {
   week: number;
   /** "Wild Card Round" / "Semifinals" / "Championship". */
   roundLabel: string;
+  /** The championship, once both finalists are known and its week is here. */
+  titleGame: TitleGame | null;
+  /** This week's winners-bracket games, the championship excluded. */
   winnersGames: HubGame[];
   toiletBowlGames: HubGame[];
   /** Winners-bracket teams idle this week (the top two seeds in round 1). */
@@ -336,6 +355,71 @@ export async function getHotPlayers(
   return out;
 }
 
+/**
+ * Both finalists' starting lineups for the week, keyed by roster. A player's
+ * points only count as real once his NFL game has left pre_game.
+ */
+async function getTitleLineups(
+  seasonId: number,
+  seasonYear: number,
+  week: number,
+  rosterIds: number[],
+): Promise<Map<number, TitleStarter[]>> {
+  const [rows, games] = await Promise.all([
+    db
+      .select({
+        rosterId: playerWeekPoints.rosterId,
+        playerId: playerWeekPoints.playerId,
+        slot: playerWeekPoints.slot,
+        points: playerWeekPoints.points,
+        projected: playerWeekPoints.projectedPoints,
+        fullName: players.fullName,
+        firstName: players.firstName,
+        lastName: players.lastName,
+        position: players.position,
+        nflTeam: players.nflTeam,
+        injuryStatus: players.injuryStatus,
+      })
+      .from(playerWeekPoints)
+      .innerJoin(players, eq(players.id, playerWeekPoints.playerId))
+      .where(
+        and(
+          eq(playerWeekPoints.seasonId, seasonId),
+          eq(playerWeekPoints.week, week),
+          eq(playerWeekPoints.started, true),
+          inArray(playerWeekPoints.rosterId, rosterIds.map(String)),
+        ),
+      ),
+    db
+      .select({ home: nflGames.homeTeam, away: nflGames.awayTeam, status: nflGames.status })
+      .from(nflGames)
+      .where(and(eq(nflGames.seasonYear, seasonYear), eq(nflGames.week, week))),
+  ]);
+  const kickedOff = new Set(
+    games
+      .filter((g) => g.status !== "pre_game" && g.status !== "canceled")
+      .flatMap((g) => [g.home, g.away]),
+  );
+  const out = new Map<number, TitleStarter[]>();
+  for (const r of rows) {
+    const name = r.fullName ?? "Unknown player";
+    const list = out.get(Number(r.rosterId)) ?? [];
+    list.push({
+      playerId: r.playerId,
+      name,
+      shortName: r.firstName && r.lastName ? `${r.firstName.charAt(0)}. ${r.lastName}` : name,
+      position: r.position,
+      slot: r.slot ?? r.position ?? "FLEX",
+      projected: r.projected,
+      points: r.points,
+      played: r.points !== 0 || (r.nflTeam != null && kickedOff.has(r.nflTeam)),
+      ruledOut: ruledOutStatus(r.injuryStatus),
+    });
+    out.set(Number(r.rosterId), list);
+  }
+  return out;
+}
+
 function toHubMatch(m: BracketMatchView): HubBracketMatch {
   const adv = m.team1?.advanced ? m.team1 : m.team2?.advanced ? m.team2 : null;
   const other = adv === m.team1 ? m.team2 : adv === m.team2 ? m.team1 : null;
@@ -357,7 +441,7 @@ function toHubMatch(m: BracketMatchView): HubBracketMatch {
 export async function getPlayoffHubData(
   seasonId: number,
   seasonYear: number,
-  week: number,
+  currentWeek: number,
   playoffWeekStart: number,
   totalRosters: number | null,
 ): Promise<PlayoffHubData | null> {
@@ -369,6 +453,9 @@ export async function getPlayoffHubData(
   ]);
   if (bracket.unavailable) throw new Error("Playoff bracket unavailable");
   if (bracket.winners.length === 0 || standings.length === 0) return null;
+  // The final stays up after its week rolls over (NFL week 18 has no bracket
+  // round), so the champion is not replaced by an empty playoffs page.
+  const week = Math.min(currentWeek, Math.max(...bracket.winners.map((r) => r.week ?? currentWeek)));
 
   const standingByRoster = new Map(standings.map((s) => [Number(s.rosterId), s]));
   const rosterToFranchise = new Map(standings.map((s) => [Number(s.rosterId), s.franchiseId]));
@@ -490,6 +577,7 @@ export async function getPlayoffHubData(
       bracketType: m.bracketType,
       matchNumber: m.matchNumber,
       label,
+      placement: m.placement,
       placementLabel: m.placementLabel,
       decided: m.decided,
       teamA: swap ? b : a,
@@ -508,11 +596,26 @@ export async function getPlayoffHubData(
     .filter((g): g is Omit<HubGame, "story"> => g != null);
   const stories = buildStorylines(facts);
   const games: HubGame[] = built.map((g, i) => ({ ...g, story: stories[i] }));
-  const winnersGames = games.filter((g) => g.bracketType === "winners");
+  const allWinnersGames = games.filter((g) => g.bracketType === "winners");
+  const winnersGames = allWinnersGames.filter((g) => g.placement !== 1);
+  const final = allWinnersGames.find((g) => g.placement === 1) ?? null;
+  let titleGame: TitleGame | null = null;
+  if (final) {
+    const lineups = await getTitleLineups(seasonId, seasonYear, week, [
+      final.teamA.rosterId,
+      final.teamB.rosterId,
+    ]);
+    const side = (t: HubTeam): TitleSide => ({
+      starters: lineups.get(t.rosterId) ?? [],
+      titles: history.titles.get(t.franchiseId) ?? [],
+      finalsLost: history.runnerUps.get(t.franchiseId) ?? [],
+    });
+    titleGame = { game: final, a: side(final.teamA), b: side(final.teamB) };
+  }
   const toiletBowlGames = games.filter((g) => g.bracketType === "losers");
 
   // Last week's bracket games, for the playoff wrap.
-  const priorWeek = week - 1;
+  const priorWeek = currentWeek - 1;
   let priorWeekResults: MatchupResult[] | null = null;
   let priorWeekWon: Map<string, boolean> | null = null;
   if (priorWeek >= playoffWeekStart) {
@@ -591,6 +694,7 @@ export async function getPlayoffHubData(
     seasonYear,
     week,
     roundLabel: winnersRound?.label ?? "Playoffs",
+    titleGame,
     winnersGames,
     toiletBowlGames,
     byes,

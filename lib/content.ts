@@ -604,6 +604,20 @@ export const PLAYOFF_HUB_COPY = Object.freeze({
   fullBracket: 'Full bracket',
   locked: 'Locked',
   projected: 'Projected',
+  thirdPlace: 'The 3rd place game',
+} as const);
+
+/** The championship stage that leads the hub in the final week. */
+export const TITLE_GAME_COPY = Object.freeze({
+  fallbackTitle: 'The Championship',
+  won: 'won it all',
+  projected: 'Projected',
+  projShort: 'proj',
+  points: 'Points',
+  champion: 'Champion',
+  runnerUp: 'Runner-up',
+  lineups: 'Starting lineups, slot by slot',
+  emptySlot: 'Empty slot',
 } as const);
 
 /** "Boom Game" -> "Boom game", "No-Show" -> "No-show": SNARKY_LABELS are Title

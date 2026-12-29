@@ -262,17 +262,30 @@ function candidates(f: StoryFacts): Rung[] {
   const nameOf = (id: string) => (id === a.franchiseId ? a.name : b.name);
   const lastYear = f.seasonYear - 1;
 
-  const rivalry: Rung = f.namedRivalry
-    ? { key: "rivalry", title: f.namedRivalry.name, why: f.namedRivalry.tagline }
-    : null;
   const m = f.lastBracketMeeting;
+  const lastMeetingLine = m
+    ? `${nameOf(m.winnerId)} won their ${m.seasonYear} ${
+        m.bracketType === "winners" ? "playoff" : "Toilet Bowl"
+      } meeting`
+    : null;
+  const rivalry: Rung = f.namedRivalry
+    ? {
+        key: "rivalry",
+        title: f.namedRivalry.name,
+        // Taglines are written about the title race, which a placement game is
+        // not part of, so there the reason is the pair's last playoff meeting.
+        // The card adds its own full stop.
+        why:
+          f.placement != null && f.placement !== 1
+            ? lastMeetingLine
+            : f.namedRivalry.tagline?.replace(/\.\s*$/, "") ?? null,
+      }
+    : null;
   const payback: Rung = m
     ? {
         key: "payback",
         title: `Payback for ${m.seasonYear}`,
-        why: `${nameOf(m.winnerId)} won their ${m.seasonYear} ${
-          m.bracketType === "winners" ? "playoff" : "Toilet Bowl"
-        } meeting`,
+        why: lastMeetingLine,
       }
     : null;
   const s = f.seasonSeries;

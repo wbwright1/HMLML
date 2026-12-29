@@ -12,6 +12,7 @@ import { SmackFeed, smackItemsFromPosts, smackItemsFromSeeds } from "@/component
 import { SmackComposerSlot } from "@/components/smack-composer-slot";
 import { HubSection } from "@/components/hub/rail-card";
 import { MonoNums } from "@/components/hub/mono-nums";
+import { TitleGameStage } from "@/components/hub/title-game-stage";
 import { WeekRecapSection } from "@/components/hub/week-recap-section";
 import { getRecentSmackPosts, anySmackPostsExist } from "@/lib/queries/smack";
 import {
@@ -40,7 +41,8 @@ import { rethrowUnlessTolerable } from "@/lib/db-guard";
 /**
  * The fantasy-playoffs hub (playoff_week_start through the final), rebuilt
  * from the stored bracket every week so rounds 2 and 3 need no new code. Top
- * to bottom: the championship bracket (scores live in it), this week's
+ * to bottom: in the final week, the championship stage (title-game-stage.tsx)
+ * in place of the round title; the bracket (scores live in it), this week's
  * winners games as marquee cards, the Toilet Bowl bracket, its games with
  * form players, the rookie draft order (bracket-decided picks lock as
  * results land), then last week's wrap while the recap window is open.
@@ -137,6 +139,15 @@ export async function PlayoffsHub({
   return (
     <div className="space-y-12 pb-8">
       {/* Hero: the round, and what is at stake */}
+      {data.titleGame ? (
+        <TitleGameStage
+          title={data.titleGame}
+          state={gameState(data.titleGame.game, hasLiveGames)}
+          bowlName={bowlName}
+          week={data.week}
+          h2hLine={h2hLineOf(data.titleGame.game)}
+        />
+      ) : (
       <section className="pt-2">
         <h1 className="text-display" data-testid="playoff-hub-title">
           {data.roundLabel}
@@ -147,6 +158,7 @@ export async function PlayoffsHub({
           />
         </p>
       </section>
+      )}
 
       {/* The championship bracket: scores live here, not in a table */}
       {data.bracket.winners.length > 0 && (
@@ -175,10 +187,15 @@ export async function PlayoffsHub({
 
       {/* This week's playoff games, marquee cards */}
       {data.winnersGames.length > 0 && (
-        <HubSection kicker={PLAYOFF_HUB_COPY.bigGames}>
+        <HubSection kicker={data.titleGame ? PLAYOFF_HUB_COPY.thirdPlace : PLAYOFF_HUB_COPY.bigGames}>
           <div data-testid="playoff-games" className="grid grid-cols-1 gap-6">
             {data.winnersGames.map((g) => (
-              <PlayoffGameCard key={g.matchNumber} game={g} live={hasLiveGames} />
+              <PlayoffGameCard
+                key={g.matchNumber}
+                game={g}
+                live={hasLiveGames}
+                undercard={data.titleGame != null}
+              />
             ))}
           </div>
           {data.byes.length > 0 && (
@@ -319,22 +336,37 @@ function seedRecord(t: HubTeam, showSeed: boolean): string {
   return showSeed && t.seed != null ? `${t.seed} seed · ${t.record}` : t.record;
 }
 
-/** Marquee card for a winners-bracket game: the Game of the week treatment. */
-function PlayoffGameCard({ game, live }: { game: HubGame; live: boolean }) {
+function h2hLineOf({ h2h, teamA, teamB }: HubGame): string {
+  if (!h2h) return "First-ever meeting";
+  return formatH2HLine(
+    h2h,
+    teamA.abbreviation ?? teamAcronym(teamA.name),
+    teamB.abbreviation ?? teamAcronym(teamB.name),
+  );
+}
+
+/**
+ * Marquee card for a winners-bracket game: the Game of the week treatment.
+ * `undercard` drops the gold for the 3rd place game, so nothing competes with
+ * the championship stage above it.
+ */
+function PlayoffGameCard({
+  game,
+  live,
+  undercard = false,
+}: {
+  game: HubGame;
+  live: boolean;
+  undercard?: boolean;
+}) {
   const { teamA, teamB } = game;
   const state = gameState(game, live);
-  const h2hLine = game.h2h
-    ? formatH2HLine(
-        game.h2h,
-        teamA.abbreviation ?? teamAcronym(teamA.name),
-        teamB.abbreviation ?? teamAcronym(teamB.name),
-      )
-    : "First-ever meeting";
+  const h2hLine = h2hLineOf(game);
   const { story } = game;
   return (
     <article
       data-testid="playoff-game"
-      className="card-surface card-tint-gold card-glows p-6 md:p-8"
+      className={`card-surface ${undercard ? "p-4 md:p-6" : "card-tint-gold card-glows p-6 md:p-8"}`}
     >
       <div className="relative">
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
@@ -342,7 +374,7 @@ function PlayoffGameCard({ game, live }: { game: HubGame; live: boolean }) {
             <p className="text-caption font-semibold text-text-tertiary">
               <MonoNums text={story.meta} />
             </p>
-            <h3 className="mt-1 font-serif text-h2 text-accent-gold" data-story={story.key}>
+            <h3 className={`mt-1 font-serif text-h2 ${undercard ? "text-text-primary" : "text-accent-gold"}`} data-story={story.key}>
               {story.title}
             </h3>
             <p className="mt-1 text-body-sm text-text-secondary">
@@ -353,8 +385,8 @@ function PlayoffGameCard({ game, live }: { game: HubGame; live: boolean }) {
         </div>
 
         <div className="mt-6 space-y-4">
-          <ScoreRow team={teamA} game={game} state={state} />
-          <ScoreRow team={teamB} game={game} state={state} />
+          <ScoreRow team={teamA} game={game} state={state} compact={undercard} />
+          <ScoreRow team={teamB} game={game} state={state} compact={undercard} />
         </div>
 
         <hr className="mt-6 border-divider" />
@@ -364,8 +396,8 @@ function PlayoffGameCard({ game, live }: { game: HubGame; live: boolean }) {
             <MonoNums text={PLAYOFF_HUB_COPY.hotWindow(HOT_WINDOW_WEEKS)} />
           </p>
           <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <HotPlayers team={teamA} />
-            <HotPlayers team={teamB} />
+            <HotPlayers team={teamA} compact={undercard} />
+            <HotPlayers team={teamB} compact={undercard} />
           </div>
         </div>
       </div>
