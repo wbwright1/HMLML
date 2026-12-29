@@ -9,7 +9,8 @@
 // Verified against real matchup scores for 2021-2025: every one of the 21
 // winners-bracket matches has the higher scorer as `w`, and every one of the
 // 26 losers-bracket matches has the LOWER scorer as `w`. Advancement therefore
-// always comes from the stored `w`, never from comparing points.
+// comes from the stored `w` whenever Sleeper has set one. The one exception is
+// settleFinishedMatches, which fills the gap until it does.
 
 import type { SleeperBracketMatch } from "@/lib/sleeper-schemas";
 
@@ -84,6 +85,57 @@ export function normalizeBracketMatches(
       eliminatedRosterId: match.l ?? null,
     };
   });
+}
+
+/** A team's score for one week; `final` once every NFL game that week is over. */
+export interface BracketScore {
+  points: number | null;
+  final: boolean;
+}
+
+/**
+ * Fills in what Sleeper has not posted yet. Its bracket can sit unresolved for
+ * a day or more after a week's last game (week 16 of 2026: scored Monday night,
+ * finalists still blank Tuesday evening), which held back the title game. A
+ * match whose week is final and whose scores differ gets its result, and the
+ * later matches it feeds get their teams.
+ *
+ * Read-time only and never stored. Anything Sleeper has set always wins, so its
+ * own result or a hand re-seed replaces these as soon as it lands. The
+ * placement-1 final stays with Sleeper: nobody is crowned on provisional scores.
+ */
+export function settleFinishedMatches<
+  T extends Omit<NormalizedBracketMatch, "bracketType"> & { bracketType: string },
+>(rows: T[], scoreOf: (round: number, rosterId: number) => BracketScore | undefined): T[] {
+  const settled = new Map<string, T>();
+  const key = (type: string, matchNumber: number) => `${type}:${matchNumber}`;
+
+  for (const source of [...rows].sort((a, b) => a.round - b.round)) {
+    const row = { ...source };
+    // A placement game other than the final is fed by the teams that did not advance.
+    const fill = (from: number | null) => {
+      const feeder = from == null ? undefined : settled.get(key(row.bracketType, from));
+      if (!feeder) return null;
+      return row.placement == null || row.placement === 1
+        ? feeder.advancingRosterId
+        : feeder.eliminatedRosterId;
+    };
+    row.team1RosterId ??= fill(row.team1FromMatch);
+    row.team2RosterId ??= fill(row.team2FromMatch);
+
+    const { team1RosterId: t1, team2RosterId: t2 } = row;
+    if (row.advancingRosterId == null && row.placement !== 1 && t1 != null && t2 != null) {
+      const s1 = scoreOf(row.round, t1);
+      const s2 = scoreOf(row.round, t2);
+      if (s1?.final && s2?.final && s1.points != null && s2.points != null && s1.points !== s2.points) {
+        const t1Advances = s1.points > s2.points !== advancesByLosing(row.bracketType as BracketType);
+        row.advancingRosterId = t1Advances ? t1 : t2;
+        row.eliminatedRosterId = t1Advances ? t2 : t1;
+      }
+    }
+    settled.set(key(row.bracketType, row.matchNumber), row);
+  }
+  return rows.map((r) => settled.get(key(r.bracketType, r.matchNumber)) ?? r);
 }
 
 /**

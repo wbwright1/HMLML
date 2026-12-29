@@ -8,6 +8,7 @@ import {
   getWinnersRoundNames,
   normalizeBracketMatches,
   roundToWeek,
+  settleFinishedMatches,
 } from "@/lib/playoff-bracket";
 
 // ---------------------------------------------------------------------------
@@ -330,5 +331,58 @@ describe("deriveToiletBowlChampion", () => {
     expect(deriveToiletBowlChampion(winners2021, rosters2021)).not.toBe(
       "Bucky's General Store",
     );
+  });
+});
+
+describe("settleFinishedMatches", () => {
+  // 2023's real brackets with everything after the semifinals' kickoff blanked.
+  const pending = (matches: SleeperBracketMatch[], type: "winners" | "losers") =>
+    normalizeBracketMatches(
+      matches.map((m) => ({
+        ...m,
+        ...(m.r >= 2 ? { w: null, l: null } : {}),
+        ...(m.r === 3 ? { t1: null, t2: null } : {}),
+      })) as SleeperBracketMatch[],
+      type,
+    );
+  const scores = (points: Record<number, number>, final = true) => (round: number, id: number) =>
+    round === 2 && id in points ? { points: points[id], final } : undefined;
+  const match = (rows: ReturnType<typeof pending>, n: number) => rows.find((r) => r.matchNumber === n);
+  const semis = { 1: 100, 6: 120, 3: 90, 7: 95, 8: 80, 12: 110 };
+
+  it("sends the semifinal winners to the final and the losers to 3rd place", () => {
+    const rows = settleFinishedMatches(pending(winners2023, "winners"), scores(semis));
+    expect(match(rows, 6)).toMatchObject({ team1RosterId: 6, team2RosterId: 7, advancingRosterId: null });
+    expect(match(rows, 7)).toMatchObject({ team1RosterId: 1, team2RosterId: 3 });
+    expect(match(rows, 5)).toMatchObject({ advancingRosterId: 12, eliminatedRosterId: 8 });
+  });
+
+  it("advances the lower score in the Toilet Bowl", () => {
+    const rows = settleFinishedMatches(
+      pending(losers2023, "losers"),
+      scores({ 9: 70, 5: 100, 2: 100, 11: 60 }),
+    );
+    expect(match(rows, 3)).toMatchObject({ advancingRosterId: 9, eliminatedRosterId: 5 });
+    expect(match(rows, 4)).toMatchObject({ advancingRosterId: 11, eliminatedRosterId: 2 });
+  });
+
+  it("waits while the week is still being played, and on a tie", () => {
+    const rows = pending(winners2023, "winners");
+    expect(settleFinishedMatches(rows, scores(semis, false))).toEqual(rows);
+    const tied = settleFinishedMatches(rows, scores({ ...semis, 1: 120 }));
+    expect(match(tied, 6)).toMatchObject({ team1RosterId: null, team2RosterId: 7 });
+  });
+
+  it("never overrides what Sleeper has set", () => {
+    const rows = normalizeBracketMatches(winners2023, "winners");
+    expect(settleFinishedMatches(rows, scores({ 1: 200, 6: 1, 3: 200, 7: 1 }))).toEqual(rows);
+  });
+
+  it("never crowns a champion from scores", () => {
+    const rows = settleFinishedMatches(pending(winners2023, "winners"), (round, id) =>
+      round === 2 ? scores(semis)(round, id) : { points: id, final: true },
+    );
+    expect(match(rows, 6)?.advancingRosterId).toBeNull();
+    expect(match(rows, 7)?.advancingRosterId).toBe(3);
   });
 });

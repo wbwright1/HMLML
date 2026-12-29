@@ -2,8 +2,9 @@
 // franchise identity, producing render-ready rounds for the bracket page.
 //
 // THE INVERSION: in the losers bracket the team stored in advancing_roster_id
-// is the team that LOST the game. Nothing in this module compares points to
-// decide who moved on; advancement always comes from the stored column.
+// is the team that LOST the game. Advancement comes from the stored column;
+// settleFinishedMatches fills it from final scores only while Sleeper has not
+// posted a result yet.
 
 import { cache } from "react";
 import { db } from "@/lib/db";
@@ -20,6 +21,8 @@ import {
   getMatchPlacementLabel,
   getRoundLabel,
   roundToWeek,
+  settleFinishedMatches,
+  type BracketScore,
   type BracketType,
 } from "@/lib/playoff-bracket";
 
@@ -121,12 +124,12 @@ export const getSeasonBracket = cache(async function getSeasonBracket(
   // rounds cannot be anchored to weeks, so weeks and score joins are skipped
   // and the matches render without their deep links.
   try {
-    const bracketRows = await db
+    const storedRows = await db
       .select()
       .from(playoffBracketMatches)
       .where(eq(playoffBracketMatches.seasonId, seasonId));
 
-    if (bracketRows.length === 0) return EMPTY_BRACKET;
+    if (storedRows.length === 0) return EMPTY_BRACKET;
 
     // Scores and identity in one pass over the season's playoff weeks;
     // matchups stays the single source of truth for points.
@@ -135,6 +138,7 @@ export const getSeasonBracket = cache(async function getSeasonBracket(
         week: matchups.week,
         rosterId: matchups.rosterId,
         points: matchups.points,
+        status: matchups.status,
         franchiseId: franchises.id,
         franchiseName: franchises.name,
         franchiseSlug: franchises.slug,
@@ -155,7 +159,7 @@ export const getSeasonBracket = cache(async function getSeasonBracket(
 
     // roster_id -> identity (stable across weeks) and (week, roster) -> points.
     const identityByRoster = new Map<string, Omit<BracketTeam, "rosterId" | "points" | "advanced">>();
-    const pointsByWeekRoster = new Map<string, number | null>();
+    const scoreByWeekRoster = new Map<string, BracketScore>();
     for (const row of scoreRows) {
       if (!identityByRoster.has(row.rosterId)) {
         identityByRoster.set(row.rosterId, {
@@ -167,8 +171,17 @@ export const getSeasonBracket = cache(async function getSeasonBracket(
           avatarUrl: row.avatarUrl,
         });
       }
-      pointsByWeekRoster.set(`${row.week}:${row.rosterId}`, row.points);
+      scoreByWeekRoster.set(`${row.week}:${row.rosterId}`, {
+        points: row.points,
+        final: row.status === "complete",
+      });
     }
+    const bracketRows =
+      playoffWeekStart == null
+        ? storedRows
+        : settleFinishedMatches(storedRows, (round, rosterId) =>
+            scoreByWeekRoster.get(`${roundToWeek(round, playoffWeekStart)}:${rosterId}`),
+          );
 
     // Crest fallback: a season with no franchise_seasons.avatar_url of its own
     // falls back to the franchise's most recent crest, matching every peer
@@ -196,7 +209,7 @@ export const getSeasonBracket = cache(async function getSeasonBracket(
       return {
         rosterId,
         ...identity,
-        points: week == null ? null : pointsByWeekRoster.get(`${week}:${rosterId}`) ?? null,
+        points: week == null ? null : scoreByWeekRoster.get(`${week}:${rosterId}`)?.points ?? null,
         advanced: advancingRosterId != null && advancingRosterId === rosterId,
       };
     }

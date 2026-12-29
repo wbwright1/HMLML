@@ -471,6 +471,22 @@ async function getCompleteNflWeeks(seasonYear: number): Promise<Set<number>> {
   return completeWeeks;
 }
 
+/**
+ * The league weeks whose matchups each run re-reads, in order. Every
+ * regular-season week, so the full schedule is queryable ahead of time (future
+ * weeks come back at 0 points and map to "scheduled"), plus the current week
+ * and the one before it, which may fall in the playoffs. The prior week matters
+ * there: Sleeper's week rolls over soon after Monday night, and without it a
+ * playoff week froze at whatever the last sync before the rollover saw (week 16
+ * of 2026 kept a finalist 30 points short) and missed stat corrections.
+ */
+export function matchupWeeksToSync(playoffWeekStart: number, currentWeek: number): number[] {
+  const weeks = new Set<number>([currentWeek]);
+  for (let w = 1; w < playoffWeekStart; w++) weeks.add(w);
+  if (currentWeek > 1) weeks.add(currentWeek - 1);
+  return [...weeks].sort((a, b) => a - b);
+}
+
 async function syncMatchupScores(
   leagueId: string,
   seasonId: number,
@@ -495,22 +511,11 @@ async function syncMatchupScores(
 
     const playoffWeekStart = seasonRow?.playoffWeekStart ?? 15;
 
-    // Path A: sync every regular-season week (1..playoffWeekStart-1), not just
-    // currentWeek, so the full-season schedule lands in `matchups` and is
-    // queryable for forward-looking schedule views. Future weeks come back
-    // from Sleeper with points 0, which the status logic below already maps
-    // to "scheduled". Always include the real currentWeek too, since it may
-    // fall in the playoff range (>= playoffWeekStart) and would otherwise be
-    // skipped.
-    const weeksToSync = new Set<number>();
-    for (let w = 1; w < playoffWeekStart; w++) {
-      weeksToSync.add(w);
-    }
-    weeksToSync.add(currentWeek);
+    const weeksToSync = matchupWeeksToSync(playoffWeekStart, currentWeek);
 
     let rowCount = 0;
 
-    for (const week of Array.from(weeksToSync).sort((a, b) => a - b)) {
+    for (const week of weeksToSync) {
       const result = await getLeagueMatchups(leagueId, week);
 
       if ("error" in result) {
