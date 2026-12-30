@@ -12,8 +12,10 @@ compatibility_date = "2026-10-01"
 workers_dev = false
 
 [triggers]
-# Every hour, and the daily sync at 10:20 UTC (before dawn in Chicago).
-crons = ["0 * * * *", "20 10 * * *"]
+# Live scores every two minutes (answers without touching the database unless
+# NFL games are on), the hourly sync, and the daily sync at 10:20 UTC (before
+# dawn in Chicago). Each needs its path in index.js.
+crons = ["*/2 * * * *", "0 * * * *", "20 10 * * *"]
 
 [vars]
 SITE_URL = "https://hmlml.app"

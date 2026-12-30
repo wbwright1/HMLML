@@ -1,9 +1,14 @@
-const DAILY_CRON = "20 10 * * *";
+const PATHS = {
+  "*/2 * * * *": "/api/sync-live",
+  "0 * * * *": "/api/sync-hourly",
+  "20 10 * * *": "/api/sync-daily",
+};
 
 const worker = {
   /** Calls the matching sync endpoint; throws on failure so Cloudflare logs the run as failed. */
   async scheduled(event, env) {
-    const path = event.cron === DAILY_CRON ? "/api/sync-daily" : "/api/sync-hourly";
+    const path = PATHS[event.cron];
+    if (!path) throw new Error(`No endpoint for cron "${event.cron}"`);
     const res = await fetch(`${env.SITE_URL}${path}`, {
       headers: { Authorization: `Bearer ${env.CRON_SECRET}` },
     });

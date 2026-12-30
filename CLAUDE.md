@@ -33,7 +33,7 @@ The double "Memorial League" is intentional. Use "HMLML" in code, nav branding, 
 ## Project Structure
 ```
 app/                 Routes (App Router); app/page.tsx is the seasonal hub
-  api/               sync-daily, sync-hourly, generate-content, live-scores, session, book/*, search, revalidate, backfill-*, legacy-*
+  api/               sync-daily, sync-hourly, sync-live, generate-content, live-scores, session, book/*, search, revalidate, backfill-*, legacy-*
   book/              The Book: Board, Futures, Tracking, Props
   claim/, commish/   Member sign-in and commish console (dynamic, authenticated)
 components/          Shared UI; hub/ (one component per hub state), nav/, book/, ui/ (shadcn)
@@ -62,7 +62,8 @@ _agents/, _work/     Agent personas/pipeline and its working directory
 
 ## Sync
 - The clock is a Cloudflare Worker (`workers/sync-cron`, deployed by hand with wrangler); the GitHub workflows are its backup and failure alarm, and run hours late on their own.
-- Three tiers: daily cron (players, settings), hourly cron (transactions, rosters), and a client 30s poller hitting `/api/live-scores` during game windows.
+- Four tiers: daily cron (players, settings), hourly cron (transactions, rosters, scores), a two-minute clock on `/api/sync-live` while NFL games are on, and a client 30s poller hitting `/api/live-scores`. The last two share `lib/sync/live.ts`; whether games are on comes from Sleeper's schedule (`openGameWeek`), not weekday hours.
+- Each hourly run ends by comparing the last two finished weeks with Sleeper (`score_check` in `sync_log`). A mismatch makes the run partial, and the GitHub workflow files an issue.
 - Every sync endpoint: verify the Vercel `CRON_SECRET` header; call Sleeper only via `lib/sleeper.ts`; Zod-validate; write in a transaction (atomic per data type, so a failed transaction sync cannot corrupt rosters); log to `sync_log` (status, row counts, duration, errors); on success or partial success call `revalidateSite()` and never let a revalidation failure fail the sync; return an HTTP status.
 - Each data type tracks its own last-successful-sync timestamp.
 - The hourly sync throttles in the offseason (`shouldSkipHourlySync`, `lib/sync/hourly.ts`): under 6 hours since the last success logs a `skipped` row and returns 200. It throttles rather than stops because dynasty trades happen year-round; the cron stays hourly.
