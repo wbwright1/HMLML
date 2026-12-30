@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { matchupWeeksToSync, shouldSkipHourlySync, OFFSEASON_SYNC_INTERVAL_MS, rosterPlayerSets } from "./hourly";
+import { matchupWeeksToSync, transactionWeeksToSync, shouldSkipHourlySync, OFFSEASON_SYNC_INTERVAL_MS, rosterPlayerSets } from "./hourly";
 import type { SleeperMatchup } from "@/lib/sleeper-schemas";
 
 const NOW = new Date("2026-06-15T12:00:00Z");
@@ -72,5 +72,16 @@ describe("matchupWeeksToSync", () => {
   it("reads only the regular season until the playoffs start", () => {
     expect(matchupWeeksToSync(15, 1)).toEqual(regular);
     expect(matchupWeeksToSync(15, 15)).toEqual([...regular, 15]);
+  });
+});
+
+describe("transactionWeeksToSync", () => {
+  it("re-reads the three weeks before the current one", () => {
+    expect(transactionWeeksToSync(10)).toEqual([7, 8, 9, 10]);
+  });
+
+  it("starts at week 1 early in the season", () => {
+    expect(transactionWeeksToSync(1)).toEqual([1]);
+    expect(transactionWeeksToSync(3)).toEqual([1, 2, 3]);
   });
 });
