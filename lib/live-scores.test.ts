@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   pickCurrentWeek,
   deriveLiveStatus,
-  hasLiveScoreChanges,
+  changedLiveScores,
   decideLiveRevalidation,
 } from "./live-scores";
 
@@ -75,34 +75,34 @@ describe("decideLiveRevalidation", () => {
   });
 });
 
-describe("hasLiveScoreChanges", () => {
+describe("changedLiveScores", () => {
   const base = [
     { rosterId: "1", points: 0, status: "scheduled" },
     { rosterId: "8", points: 19.48, status: "in_progress" },
   ];
 
-  it("is false when nothing moved", () => {
-    expect(hasLiveScoreChanges(base, base.map((r) => ({ ...r })))).toBe(false);
+  it("is empty when nothing moved", () => {
+    expect(changedLiveScores(base, base.map((r) => ({ ...r })))).toEqual([]);
   });
 
-  it("is true on a points delta", () => {
+  it("returns the row on a points delta", () => {
     expect(
-      hasLiveScoreChanges(base, [base[0], { rosterId: "8", points: 21.1, status: "in_progress" }])
-    ).toBe(true);
+      changedLiveScores(base, [base[0], { rosterId: "8", points: 21.1, status: "in_progress" }])
+    ).toHaveLength(1);
   });
 
-  it("is true on a status delta", () => {
+  it("returns the row on a status delta", () => {
     expect(
-      hasLiveScoreChanges(base, [{ rosterId: "1", points: 0, status: "in_progress" }, base[1]])
-    ).toBe(true);
+      changedLiveScores(base, [{ rosterId: "1", points: 0, status: "in_progress" }, base[1]])
+    ).toHaveLength(1);
   });
 
-  it("is true for a roster with no stored row", () => {
-    expect(hasLiveScoreChanges(base, [{ rosterId: "5", points: 0, status: "scheduled" }])).toBe(true);
+  it("returns a roster with no stored row", () => {
+    expect(changedLiveScores(base, [{ rosterId: "5", points: 0, status: "scheduled" }])).toHaveLength(1);
   });
 
   it("ignores rows already complete, since the upsert never touches them", () => {
     const done = [{ rosterId: "8", points: 120, status: "complete" }];
-    expect(hasLiveScoreChanges(done, [{ rosterId: "8", points: 0, status: "scheduled" }])).toBe(false);
+    expect(changedLiveScores(done, [{ rosterId: "8", points: 0, status: "scheduled" }])).toEqual([]);
   });
 });

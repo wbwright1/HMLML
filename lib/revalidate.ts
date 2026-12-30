@@ -38,15 +38,16 @@ export const LIVE_SURFACE_PATHS = [
   "/",
   "/matchups",
   "/matchups/[seasonYear]/[week]/[matchupId]",
+  "/playoffs/[seasonYear]",
 ] as const;
 
 /**
  * Invalidates only the pages that show live matchup scores, after a live
- * refresh in /api/live-scores wrote changed scores. Deliberately narrower than
- * revalidateSite(): the poller runs every 30s during game windows, and
+ * refresh (/api/sync-live or /api/live-scores) wrote changed scores. Deliberately narrower than
+ * revalidateSite(): refreshes run every couple of minutes during games, and
  * re-rendering every page (and clearing every cachedQuery entry) that often
- * would burn the Neon transfer quota ISR exists to protect. Callers throttle
- * it with LIVE_REVALIDATE_MIN_MS.
+ * would burn the Neon transfer quota ISR exists to protect. The poller
+ * throttles it with LIVE_REVALIDATE_MIN_MS.
  *
  * Never throws, same contract as revalidateSite(): a revalidation failure must
  * not fail the poll that triggered it.

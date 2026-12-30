@@ -14,7 +14,7 @@ import {
   type NewPlayerWeekStats,
   type NewNflGame,
 } from "@/lib/db/schema";
-import { eq, and, sql, notInArray } from "drizzle-orm";
+import { eq, and, inArray, sql, notInArray } from "drizzle-orm";
 import {
   getLeague,
   getLeagueMatchups,
@@ -51,6 +51,7 @@ import { bookWeekFor } from "@/lib/queries/book";
 import { isNflSeasonUnderway } from "@/lib/season-segment";
 import { maxPointsForOf } from "@/lib/sync/max-points-for";
 import { syncPlayoffBracket } from "@/lib/sync/daily";
+import { findScoreDrift } from "@/lib/score-check";
 
 // Shape of the per-season settings blob stored in seasons.settings_json.
 interface SeasonSettingsJson {
@@ -1368,6 +1369,79 @@ async function syncNflSchedule(seasonYear: number): Promise<SyncStepResult> {
 }
 
 // ---------------------------------------------------------------------------
+// Score check
+// ---------------------------------------------------------------------------
+
+/**
+ * Compares the last two finished weeks with Sleeper after everything else has
+ * written, so a sync that quietly skips a week is reported instead of being
+ * spotted on the site (week 16 of 2026). Finished weeks only: during games the
+ * numbers move between the write and this read. A mismatch is a failed step,
+ * which makes the run partial, and the GitHub backup workflow files an issue.
+ */
+async function checkScores(
+  leagueId: string,
+  seasonId: number,
+  seasonYear: number,
+  leagueWeek: number,
+): Promise<SyncStepResult> {
+  const startTime = Date.now();
+  const logId = await logSyncStart("hourly", "score_check");
+  const finish = async (rowCount: number, error?: string): Promise<SyncStepResult> => {
+    const status = error ? "failure" : "success";
+    await logSyncComplete(logId, status, rowCount, error);
+    return { dataType: "score_check", status, rowCount, durationMs: Date.now() - startTime, error };
+  };
+  try {
+    const complete = await getCompleteNflWeeks(seasonYear);
+    const weeks = [...complete].filter((w) => w <= leagueWeek).sort((a, b) => b - a).slice(0, 2);
+    if (weeks.length === 0) return await finish(0);
+
+    const [totals, starters, ...sleeper] = await Promise.all([
+      db
+        .select({ week: matchups.week, rosterId: matchups.rosterId, points: matchups.points })
+        .from(matchups)
+        .where(and(eq(matchups.seasonId, seasonId), inArray(matchups.week, weeks))),
+      db
+        .select({
+          week: playerWeekPoints.week,
+          rosterId: playerWeekPoints.rosterId,
+          points: sql<number>`sum(${playerWeekPoints.points})`.mapWith(Number),
+        })
+        .from(playerWeekPoints)
+        .where(
+          and(
+            eq(playerWeekPoints.seasonId, seasonId),
+            inArray(playerWeekPoints.week, weeks),
+            eq(playerWeekPoints.started, true),
+          ),
+        )
+        .groupBy(playerWeekPoints.week, playerWeekPoints.rosterId),
+      ...weeks.map((w) => getLeagueMatchups(leagueId, w)),
+    ]);
+
+    const drift: string[] = [];
+    let checked = 0;
+    weeks.forEach((week, i) => {
+      const result = sleeper[i];
+      if ("error" in result) throw new Error(`Sleeper matchups API error (week ${week}): ${result.error.message}`);
+      checked += result.data.length;
+      drift.push(
+        ...findScoreDrift(
+          week,
+          result.data,
+          new Map(totals.filter((r) => r.week === week).map((r) => [r.rosterId, r.points])),
+          new Map(starters.filter((r) => r.week === week).map((r) => [r.rosterId, r.points])),
+        ),
+      );
+    });
+    return await finish(checked, drift.length > 0 ? `Scores differ from Sleeper: ${drift.join("; ")}` : undefined);
+  } catch (e) {
+    return finish(0, e instanceof Error ? e.message : "Unknown error");
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Main: Run Hourly Sync
 // ---------------------------------------------------------------------------
 
@@ -1636,6 +1710,10 @@ export async function runHourlySync(): Promise<HourlySyncSummary> {
       durationMs: 0,
       error: e instanceof Error ? e.message : "Unknown error",
     });
+  }
+
+  if (isNflSeasonUnderway(nflSeasonType)) {
+    stepResults.push(await checkScores(leagueId, seasonId, seasonYear, leagueWeek));
   }
 
   // Surface the NFL-state fallback (if used) as a non-fatal advisory step.

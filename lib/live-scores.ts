@@ -60,23 +60,24 @@ export function decideLiveRevalidation(input: {
 }
 
 /**
- * Whether a live refresh's incoming rows change anything already stored.
+ * The incoming rows that differ from what is stored: the only ones worth
+ * writing, and the reason to revalidate at all.
  *
  * Rows already `complete` are skipped because the upsert never touches them
  * (its `setWhere` guard), so they cannot be a change. A roster with no stored
  * row is a change (the upsert inserts it).
  */
-export function hasLiveScoreChanges(
+export function changedLiveScores<T extends LiveScoreRow>(
   existing: readonly LiveScoreRow[],
-  incoming: readonly LiveScoreRow[]
-): boolean {
+  incoming: readonly T[]
+): T[] {
   const byRoster = new Map(existing.map((r) => [r.rosterId, r]));
-  for (const next of incoming) {
+  return incoming.filter((next) => {
     const prev = byRoster.get(next.rosterId);
     if (!prev) return true;
-    if (prev.status === "complete") continue;
+    if (prev.status === "complete") return false;
     if (prev.status !== next.status) return true;
-    if (Math.abs((prev.points ?? 0) - (next.points ?? 0)) > 1e-6) return true;
-  }
-  return false;
+    // Stored as a 4-byte real, so compare at the score's own precision.
+    return Math.abs((prev.points ?? 0) - (next.points ?? 0)) > 0.005;
+  });
 }
