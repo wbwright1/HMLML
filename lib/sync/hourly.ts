@@ -472,19 +472,16 @@ async function getCompleteNflWeeks(seasonYear: number): Promise<Set<number>> {
 }
 
 /**
- * The league weeks whose matchups each run re-reads, in order. Every
- * regular-season week, so the full schedule is queryable ahead of time (future
- * weeks come back at 0 points and map to "scheduled"), plus the current week
- * and the one before it, which may fall in the playoffs. The prior week matters
- * there: Sleeper's week rolls over soon after Monday night, and without it a
- * playoff week froze at whatever the last sync before the rollover saw (week 16
- * of 2026 kept a finalist 30 points short) and missed stat corrections.
+ * The league weeks whose matchups each run re-reads: the whole regular season,
+ * so the full schedule is queryable ahead of time (future weeks come back at 0
+ * points and map to "scheduled"), and every playoff week up to the current one.
+ * Reading only the current playoff week froze each one at whatever the last
+ * sync before Sleeper's week rolled over saw (week 16 of 2026 kept a finalist
+ * 30 points short) and missed stat corrections.
  */
 export function matchupWeeksToSync(playoffWeekStart: number, currentWeek: number): number[] {
-  const weeks = new Set<number>([currentWeek]);
-  for (let w = 1; w < playoffWeekStart; w++) weeks.add(w);
-  if (currentWeek > 1) weeks.add(currentWeek - 1);
-  return [...weeks].sort((a, b) => a - b);
+  const last = Math.max(currentWeek, playoffWeekStart - 1);
+  return Array.from({ length: last }, (_, i) => i + 1);
 }
 
 async function syncMatchupScores(

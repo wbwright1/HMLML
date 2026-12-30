@@ -65,8 +65,8 @@ describe("rosterPlayerSets", () => {
 describe("matchupWeeksToSync", () => {
   const regular = Array.from({ length: 14 }, (_, i) => i + 1);
 
-  it("re-reads the playoff week that just ended", () => {
-    expect(matchupWeeksToSync(15, 17)).toEqual([...regular, 16, 17]);
+  it("re-reads every playoff week so far", () => {
+    expect(matchupWeeksToSync(15, 17)).toEqual([...regular, 15, 16, 17]);
   });
 
   it("reads only the regular season until the playoffs start", () => {
