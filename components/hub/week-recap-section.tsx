@@ -4,6 +4,8 @@ import { ChevronRight } from "lucide-react";
 import { TeamLink } from "@/components/team-link";
 import { PlayerLink } from "@/components/player-link";
 import { FranchiseLogo } from "@/components/franchise-logo";
+import { NflTeamLogo } from "@/components/nfl-team-logo";
+import { PlayerHeadshot } from "@/components/player-headshot";
 import { TeamFlag, type FlagTeam } from "@/components/hub/team-flag";
 import {
   HubSection,
@@ -321,13 +323,23 @@ function TeamOfWeekCard({ team }: { team: TeamOfWeek }) {
   );
 }
 
-/** Slot, player (name, then NFL team and the rostering franchise), points.
- * Rendered inside the row's PlayerLink, so it is all spans. */
+/** Slot, headshot, player (name, then NFL team and the rostering franchise),
+ * points. A team defense has no headshot, so it shows its NFL logo. */
 function TotwRow({ slot, player }: { slot: string; player: RecapPlayer }) {
   const benched = !player.started;
   return (
-    <span data-testid="totw-slot" className="flex min-w-0 flex-1 items-center gap-3">
+    <div data-testid="totw-slot" className="flex min-w-0 flex-1 items-center gap-3">
       <span className="text-caption w-12 shrink-0 text-text-tertiary">{slotLabel(slot)}</span>
+      {player.position === "DEF" ? (
+        <NflTeamLogo teamAbbrev={player.nflTeam} size={36} />
+      ) : (
+        <PlayerHeadshot
+          playerId={player.playerId}
+          name={player.name}
+          size={36}
+          decorative
+        />
+      )}
       <span className="min-w-0 flex-1">
         <span className="block truncate text-body-sm font-semibold text-text-primary">
           {player.name}
@@ -340,7 +352,7 @@ function TotwRow({ slot, player }: { slot: string; player: RecapPlayer }) {
       <span className="text-stat tabular-nums text-body text-text-primary shrink-0">
         {player.points.toFixed(1)}
       </span>
-    </span>
+    </div>
   );
 }
 
