@@ -173,6 +173,25 @@ test.describe("Post-week recap (between weeks)", () => {
     expect(Math.abs(Number(total) - sum)).toBeLessThan(0.15);
   });
 
+  test("Team of the Week shows each player's own headshot", async ({ page }) => {
+    const slots = page.getByTestId("totw-slot");
+    await expect(slots).toHaveCount(10);
+    for (const slot of await slots.all()) {
+      await slot.scrollIntoViewIfNeeded();
+      const href = await slot.locator("xpath=ancestor::a[1]").getAttribute("href");
+      const id = href!.split("/").pop()!;
+      const img = slot.locator("img");
+      await expect(img).toHaveCount(1);
+      expect(decodeURIComponent((await img.getAttribute("src"))!)).toContain(
+        `/content/nfl/players/${id}.jpg`
+      );
+      // Loaded, not a broken image waiting on its fallback.
+      await expect
+        .poll(() => img.evaluate((el: HTMLImageElement) => el.naturalWidth))
+        .toBeGreaterThan(0);
+    }
+  });
+
   test("Top performers is folded into Team of the week, not listed twice", async ({ page }) => {
     await expect(page.getByTestId("recap-top")).toHaveCount(0);
     await expect(page.locator("main")).not.toContainText(/Top performers/i);
