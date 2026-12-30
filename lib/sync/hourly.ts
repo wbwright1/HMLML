@@ -117,30 +117,49 @@ export function shouldSkipHourlySync(
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
-// Step A: Sync Transactions for Current Week
+// Step A: Sync Transactions for Recent Weeks
 // ---------------------------------------------------------------------------
+
+/** How many weeks before the current one each run re-reads for transactions. */
+export const TRANSACTION_LOOKBACK_WEEKS = 3;
+
+/**
+ * The league weeks whose transactions each run reads: the current one and the
+ * few before it. Sleeper files a trade under the week it was PROPOSED, but it
+ * only counts once accepted, which can be a later week. Reading only the
+ * current week lost two 2026 trades that way (so the draft order credited two
+ * traded firsts to their old owners), plus waivers that ran after a week's
+ * last sync.
+ */
+export function transactionWeeksToSync(currentWeek: number): number[] {
+  const first = Math.max(1, currentWeek - TRANSACTION_LOOKBACK_WEEKS);
+  return Array.from({ length: currentWeek - first + 1 }, (_, i) => first + i);
+}
 
 async function syncTransactions(
   leagueId: string,
   seasonId: number,
-  week: number
+  currentWeek: number
 ): Promise<SyncStepResult> {
   const startTime = Date.now();
   const logId = await logSyncStart("hourly", "transactions");
 
   try {
-    const result = await getLeagueTransactions(leagueId, week);
-
-    if ("error" in result) {
-      throw new Error(
-        `Sleeper transactions API error: ${result.error.message}`
-      );
-    }
-
-    const txns = result.data;
+    // Read every week before writing any, so a failed read writes nothing.
+    const byWeek = await Promise.all(
+      transactionWeeksToSync(currentWeek).map(async (week) => {
+        const result = await getLeagueTransactions(leagueId, week);
+        if ("error" in result) {
+          throw new Error(
+            `Sleeper transactions API error (week ${week}): ${result.error.message}`
+          );
+        }
+        return result.data.map((txn) => ({ txn, week }));
+      })
+    );
     let rowCount = 0;
 
-    for (const txn of txns) {
+    for (const { txn, week } of byWeek.flat()) {
       await db
         .insert(transactions)
         .values({
