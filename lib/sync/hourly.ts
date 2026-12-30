@@ -471,6 +471,19 @@ async function getCompleteNflWeeks(seasonYear: number): Promise<Set<number>> {
   return completeWeeks;
 }
 
+/**
+ * The league weeks whose matchups each run re-reads: the whole regular season,
+ * so the full schedule is queryable ahead of time (future weeks come back at 0
+ * points and map to "scheduled"), and every playoff week up to the current one.
+ * Reading only the current playoff week froze each one at whatever the last
+ * sync before Sleeper's week rolled over saw (week 16 of 2026 kept a finalist
+ * 30 points short) and missed stat corrections.
+ */
+export function matchupWeeksToSync(playoffWeekStart: number, currentWeek: number): number[] {
+  const last = Math.max(currentWeek, playoffWeekStart - 1);
+  return Array.from({ length: last }, (_, i) => i + 1);
+}
+
 async function syncMatchupScores(
   leagueId: string,
   seasonId: number,
@@ -495,22 +508,11 @@ async function syncMatchupScores(
 
     const playoffWeekStart = seasonRow?.playoffWeekStart ?? 15;
 
-    // Path A: sync every regular-season week (1..playoffWeekStart-1), not just
-    // currentWeek, so the full-season schedule lands in `matchups` and is
-    // queryable for forward-looking schedule views. Future weeks come back
-    // from Sleeper with points 0, which the status logic below already maps
-    // to "scheduled". Always include the real currentWeek too, since it may
-    // fall in the playoff range (>= playoffWeekStart) and would otherwise be
-    // skipped.
-    const weeksToSync = new Set<number>();
-    for (let w = 1; w < playoffWeekStart; w++) {
-      weeksToSync.add(w);
-    }
-    weeksToSync.add(currentWeek);
+    const weeksToSync = matchupWeeksToSync(playoffWeekStart, currentWeek);
 
     let rowCount = 0;
 
-    for (const week of Array.from(weeksToSync).sort((a, b) => a - b)) {
+    for (const week of weeksToSync) {
       const result = await getLeagueMatchups(leagueId, week);
 
       if ("error" in result) {
